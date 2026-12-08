@@ -4,7 +4,7 @@
 
 ## The loop
 ```
-/brainstorm → /spec → /plan-feature → build → /code-review + /security-review → /ship → /doc-sync
+/brainstorm → /spec → /plan-feature → build → /code-review + /security-review → /ship-check → /doc-sync
 qualify       spec     TDD plan        impl     review                            gate    docs
 ```
 
@@ -35,7 +35,7 @@ claude -p "…"     # headless (scripts/CI)
 | Push branch → PR → CI → squash-merge → sync `main` → prune | `git-pr-merge "<title>" "<body>"` |
 | Read-only GitHub/remote state (open/merged PRs, stale branches, `main` log) | `git-check` |
 
-> Both write JSON to `debug/git/<tool>.json` (git-ignored) — the VM Claude reads it to confirm/inspect. CI red ⇒ no merge. Assumes `/ship` already passed.
+> Both write JSON to `debug/git/<tool>.json` (git-ignored) — the VM Claude reads it to confirm/inspect. CI red ⇒ no merge. Assumes `/ship-check` already passed.
 
 ## In-session essentials
 | Key/Cmd | Action |
@@ -69,7 +69,7 @@ claude -p "…"     # headless (scripts/CI)
 ## Security & git (non-negotiable)
 - Secrets → env vars + `.gitignore`; the secret-guard hook blocks leaky commits.
 - Conventional Commits; branch off `main`; **push only when asked**.
-- `/security-review` for auth/input/data; `/ship` before any push.
+- `/security-review` for auth/input/data; `/ship-check` before any push.
 
 ## Skills upkeep
 ```bash

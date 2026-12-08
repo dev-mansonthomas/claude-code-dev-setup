@@ -61,7 +61,22 @@ WHAT A SESSION DOES
   3. Moves your Claude Code OAuth token into the VM over stdin, never on a command line, into a
      tmpfs file readable only by you; the session loads it and deletes the file before Claude
      starts. No token -> Claude asks you to log in inside the VM.
-  4. Starts `claude --permission-mode auto` in the project, inside the VM.
+  4. Starts `claude --permission-mode auto [claude-args...] --model 'opusplan[1m]' --effort high`
+     in the project, inside the VM.
+
+MODEL AND EFFORT
+  default (no variable)  --model 'opusplan[1m]' --effort high: Opus while you plan (plan mode),
+                         Sonnet while it implements the plan, with the 1M-token context window
+                         (plain `opusplan` stops at 200k), at high effort. Without this, the session
+                         uses the account's "Default" model, which an organization can set to Sonnet.
+                         Auto-compaction still applies (/autocompact shows the window in effect).
+  CCVM_MODEL=<model>     another model (opus, sonnet, 'opus[1m]', ...); CCVM_MODEL= (empty) passes
+                         no --model.
+  CCVM_EFFORT=<level>    low | medium | high | xhigh | max; CCVM_EFFORT= (empty) passes no --effort.
+  A --model or --effort in claude-args replaces the matching default, but claude-args cannot hold
+  [ ]: for a [1m] model use CCVM_MODEL='opus[1m]' instead. Both apply to this session
+  only and come before settings files, so a model saved with /model is NOT used in ccvm sessions;
+  /model and /effort inside the session still switch it. /status shows what is in effect.
 
 PERMISSION MODE (who approves what Claude does)
   default (no variable)  auto: Claude runs commands and applies edits itself; a built-in safety
@@ -83,6 +98,12 @@ ENVIRONMENT VARIABLES
   CCVM_YOLO                default: off
       Consequences: requests --dangerously-skip-permissions (see above). Removes every guard where
       allowed; a no-op on accounts whose policy disables it.
+  CCVM_MODEL               default: opusplan[1m]   (empty: no --model, the account's Default applies)
+      Consequences: the model of every ccvm session (see MODEL AND EFFORT). Allowed characters:
+      those of claude-args plus [ ] (for a context suffix); anything else is refused (exit 2).
+  CCVM_EFFORT              default: high       (empty: no --effort, the model's default applies)
+      Consequences: the effort level of every ccvm session. Higher effort thinks longer: better on
+      hard tasks, slower and uses more of your quota.
   CLAUDE_CODE_OAUTH_TOKEN  default: unset
       Consequences: the token to inject for this session, taking precedence over CC_TOKEN_FILE.
       Prefer the file: a variable set inline lands in your shell history.
@@ -93,7 +114,7 @@ ENVIRONMENT VARIABLES
 
 EXIT STATUS
   1  Colima missing or not running, project not found, or project outside ~/Projects.
-  2  A forwarded argument contains a character outside the allowed set.
+  2  A forwarded argument, CCVM_MODEL or CCVM_EFFORT contains a character outside the allowed set.
   Otherwise the exit status of the VM shell / Claude session.
 
 EXAMPLES
@@ -173,5 +194,24 @@ for a in "$@"; do
   esac
   flags="$flags $a"
 done
+# Model + effort: opusplan[1m] (Opus plans, Sonnet implements, 1M context) at high effort, unless
+# overridden by CCVM_MODEL / CCVM_EFFORT (empty = no flag) or by a --model / --effort the user forwarded.
+model="${CCVM_MODEL-opusplan[1m]}"; effort="${CCVM_EFFORT-high}"
+for a in "$@"; do
+  case "$a" in
+    --model|--model=*)   model="" ;;
+    --effort|--effort=*) effort="" ;;
+  esac
+done
+# The model may carry a context suffix (`opusplan[1m]`): [ ] are allowed there only, and the value is
+# single-quoted on the remote command line so the VM shell never globs it. No ' can get in.
+case "$model" in
+  *[!]A-Za-z0-9._/=[-]*) echo "⚠ refusing CCVM_MODEL value (allowed chars: A-Za-z0-9 . _ / = - [ ]): $model" >&2; exit 2 ;;
+esac
+case "$effort" in
+  *[!A-Za-z0-9._/=-]*) echo "⚠ refusing CCVM_EFFORT value (allowed chars: A-Za-z0-9 . _ / = -): $effort" >&2; exit 2 ;;
+esac
+if [[ -n "$model" ]]; then flags="$flags --model '$model'"; fi
+if [[ -n "$effort" ]]; then flags="$flags --effort $effort"; fi
 inject_token
 exec colima ssh -- bash -lc "$(tok_prelude)cd '$abs' && exec claude$flags"

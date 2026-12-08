@@ -63,7 +63,7 @@ the environment. This kit runs everything in a **separate-kernel VM that holds n
 | **Hands-off autonomy** (auto-run commands + edits) | N/A | **`--permission-mode auto`** — a classifier blocks only destructive ops |
 | **Docker / builds / integration tests** (testcontainers) | N/A — can't run in the OS sandbox | **runs inside the VM** (Docker = Colima) |
 | **Reproducible dev env** (skills · MCP · Node · Playwright + browsers) | N/A — it's just a setting | **one command**, identical on every Mac |
-| **Workflow & glue** (`/brainstorm`→`/ship` · `git-pr-merge` · secret-guard · dual-audience docs) | N/A | **included** |
+| **Workflow & glue** (`/brainstorm`→`/ship-check` · `git-pr-merge` · secret-guard · dual-audience docs) | N/A | **included** |
 
 > Not either/or — the kit keeps a **host tier** for trivial, trusted tasks (turn on CC's sandbox there
 > if you like); the VM is for real work on untrusted code.
@@ -88,7 +88,7 @@ like working locally:
 
 The daily loop (qualify before you code):
 
-**`/brainstorm` → `/spec` → `/plan-feature` (TDD) → implement → `/code-review` + `/security-review` → `/ship` → deploy → `/doc-sync`**
+**`/brainstorm` → `/spec` → `/plan-feature` (TDD) → implement → `/code-review` + `/security-review` → `/ship-check` → deploy → `/doc-sync`**
 
 …and a hard split of **where** each step runs, which falls straight out of the
 [security model](#security-model--why-this-exists):
@@ -125,7 +125,7 @@ git-check                               # read-only snapshot: open PRs, recent m
 ```
 Both write a JSON report to `debug/git/<tool>.json` (git-ignored) that the **VM Claude can read back**
 to confirm the merge / inspect state. **CI red ⇒ no merge** — the report names the failing check and
-the `gh run view …` logs command. They do **not** run a quality gate (`/ship` is assumed already
+the `gh run view …` logs command. They do **not** run a quality gate (`/ship-check` is assumed already
 passed) and never force-push. Spec: [docs/specs/host-git-utilities.md](docs/specs/host-git-utilities.md).
 
 ---
@@ -215,7 +215,8 @@ ccvm my-app                  # open VS Code on the host + a Claude session insid
 `./03-vm-up.sh --help` lists every option — they are **environment variables** (e.g.
 `SKILLS_AUTO_APPLY=1 ./03-vm-up.sh`) — with what each one changes; the same list is recapped at the
 end of every run. `ccvm --help` does the same for `ccvm`: forwarded Claude arguments, the permission
-modes (`CCVM_SAFE=1`, `CCVM_YOLO=1`) and the token variables, with their consequences.
+modes (`CCVM_SAFE=1`, `CCVM_YOLO=1`), the model and effort (`opusplan[1m]` at `high` by default;
+`CCVM_MODEL`, `CCVM_EFFORT`) and the token variables, with their consequences.
 `05-new-project.sh` auto-launches `ccvm` after scaffolding; monitoring (Grafana) runs in the same
 VM (no second VM). Inside the VM, Claude runs in `--permission-mode auto` (a safety classifier gates
 destructive ops) with a broad allow-list — it auto-runs the dev toolchain, so you work hands-off (see [docs/isolation.md](docs/isolation.md)).
@@ -437,7 +438,7 @@ Maven: point the local repo at a writable path — `mvn -Dmaven.repo.local=.m2 �
 | `claude-config/settings.json` | model, permission allowlist, hook wiring (**host** profile: sandboxed) |
 | `claude-config/settings.vm.json` | **VM** overlay: sandbox off + max autonomy (merged over the base by `03-vm-up.sh`) |
 | `claude-config/hooks/git-secret-guard.sh` | blocks `git commit`/`push` if gitleaks finds a secret |
-| `claude-commands/` | `/brainstorm` `/spec` `/plan-feature` `/ship` `/doc-sync` |
+| `claude-commands/` | `/brainstorm` `/spec` `/plan-feature` `/ship-check` `/doc-sync` |
 | `project-template/` | the template `05-new-project.sh` copies from |
 | `docs/claude-code-setup.md` | the full guide (also the "Claude Code setup" doc tab) |
 | `docs/cheatsheet.md` | one-page daily reference |

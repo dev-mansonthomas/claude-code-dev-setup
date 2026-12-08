@@ -30,7 +30,7 @@ TODO
 
 ## Conventions
 - Follow the loop: qualify → `/spec` → `/plan-feature` (TDD) → implement →
-  `/code-review` + `/security-review` → `/ship` → `/doc-sync`.
+  `/code-review` + `/security-review` → `/ship-check` → `/doc-sync`.
 - Tests are written first. Don't mark work done without green tests.
 - Verify library versions/APIs with the **Context7 MCP** before adding deps.
 - Conventional Commits; branch off `main`; commit/push only when asked.

@@ -139,7 +139,7 @@ Edge cases / handling:
 
 ## Out of scope
 
-- Creating commits or running a quality gate (`/ship` is assumed already passed).
+- Creating commits or running a quality gate (`/ship-check` is assumed already passed).
 - Multi-contributor flows: review waits, merge queues, conflict *resolution* (conflicts are reported).
 - Running from the VM, force-push, committing to `main`, `--admin` override of protections.
 - Auto-deleting stale remote branches (`git-check` only *reports* them; deletion could be a later flag).
