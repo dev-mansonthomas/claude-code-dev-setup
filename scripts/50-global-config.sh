@@ -54,6 +54,18 @@ shopt -s nullglob
 for cmd in "$REPO_ROOT"/claude-commands/*.md; do
   install_file "$cmd" "$CLAUDE_DIR/commands/$(basename "$cmd")"
 done
+# Drop links to commands the kit renamed or removed (e.g. ship.md -> ship-check.md): a dangling link
+# into claude-commands/ is ours by construction. Anything else (a real file) is left alone.
+for link in "$CLAUDE_DIR"/commands/*.md; do
+  if [[ -L "$link" && ! -e "$link" && "$(readlink "$link")" == "$REPO_ROOT/claude-commands/"* ]]; then
+    rm -f "$link" && ok "removed retired command $(basename "$link")"
+  fi
+done
+# A COPY_MODE install leaves a real ship.md behind; the built-in /ship (push + PR) reserves the name,
+# so it is never loaded anyway. Say so instead of deleting a file that may be the user's own.
+if [[ -f "$CLAUDE_DIR/commands/ship.md" && ! -L "$CLAUDE_DIR/commands/ship.md" ]]; then
+  warn "$CLAUDE_DIR/commands/ship.md is not loaded (built-in /ship reserves the name); the kit's gate is now /ship-check — delete it if it's the old kit copy."
+fi
 shopt -u nullglob
 
 ok "Global config installed. Backups (if any) under $BACKUP_DIR"

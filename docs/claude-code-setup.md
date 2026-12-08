@@ -32,7 +32,7 @@ Then, for a project:
 ```
 
 `ccvm` opens VS Code on the host **and** a Claude session **inside the VM**.
-Inside Claude: `/brainstorm → /spec → /plan-feature → build → /code-review → /ship`.
+Inside Claude: `/brainstorm → /spec → /plan-feature → build → /code-review → /ship-check`.
 When Claude has committed a branch, land it **from the host**: `git-pr-merge --branch <branch> "<title>"`.
 
 Everything below explains *why* each piece exists and how to use it well.
@@ -120,8 +120,11 @@ applied to every project:
   surrounding style.
 - **`/code-review`** then **`/security-review`** — correctness first, then anything
   touching auth / input / data (**`/verify`** runs the app to confirm behavior).
-- **`/ship`** — pre-push gate: tests + lint + typecheck + build + dependency audit +
-  **secret scan** + docs check.
+- **`/ship-check`** — pre-push gate: tests + lint + typecheck + build + dependency audit +
+  **secret scan** + docs check. It never pushes. (Formerly `/ship`: Claude Code's built-in
+  `/ship` now reserves that name. The built-in one commits, pushes, opens a PR and watches
+  it, so it needs a signed-in `gh` and cannot work in the credential-free VM; on the host,
+  shipping goes through `git-pr-merge`.)
 - **Deploy** — Claude generates an idempotent `deploy/gcp-deploy.sh` that **you
   review and run on the host** (never from the VM).
 - **`/doc-sync`** — keep the human `README` and the agent docs in step with the code.
@@ -160,11 +163,25 @@ ops. This is the autonomous mode that works on managed (Redis Enterprise) accoun
 `bypassPermissions` is disabled by org policy there. Escape hatches: `CCVM_SAFE=1`
 → `acceptEdits` (edits only), `CCVM_YOLO=1` → request bypass (only where allowed).
 
+### 4.3 Model and effort — `opusplan[1m]` at `high`
+`ccvm` also passes **`--model 'opusplan[1m]' --effort high`**: Opus while planning (plan
+mode), Sonnet while implementing the plan, with the 1M-token context window (plain
+`opusplan` stops at 200k), at high effort. Auto-compaction still applies: `/autocompact`
+shows the window in effect (about 400k on 1M models when set to `auto`). Projects created
+with `./05-new-project.sh` get it too, since it hands off to `ccvm`. Without it a session
+takes the account's *Default* model, which an organization can set to Sonnet (the case on
+Redis accounts). The flags apply to the session only and outrank settings files, so a
+model saved with `/model` is not used in ccvm sessions; `/model` and `/effort` still
+switch inside a session. Override per launch with `CCVM_MODEL=opus` /
+`CCVM_EFFORT=xhigh` (empty = pass no flag), or forward `--model` / `--effort` yourself
+(forwarded args cannot hold `[ ]`: use `CCVM_MODEL='opus[1m]'`). Check with `/status`.
+`opusplan` does not switch back to Opus for reviews: run `/model opus[1m]` before `/code-review`.
+
 > Subagents in auto mode are covered by the same classifier, but the classifier is
 > conservative about **infrastructure edits** (Terraform, etc.). The kit tells it
 > the VM is a credential-free box so routine IaC edits aren't prompted.
 
-### 4.3 Ship from the host (the VM has no credentials)
+### 4.4 Ship from the host (the VM has no credentials)
 When Claude has committed a branch in the VM, land it **from the host** with the
 kit's helpers (on your `PATH`):
 
@@ -176,7 +193,7 @@ Both write a JSON report to `debug/git/` that the VM's Claude can read back to
 confirm the merge or handle a CI failure. **Deploy** is host-side too: review and
 run `./deploy/gcp-deploy.sh`.
 
-### 4.4 See the UI Claude built
+### 4.5 See the UI Claude built
 Screenshot a page reliably from the VM (verify a UI):
 ```bash
 npx playwright screenshot --browser=chromium --full-page http://localhost:<port> /tmp/ui.png
@@ -235,7 +252,7 @@ them — run `/using-superpowers` in a session.
 ### 5.4 Slash commands
 Built-in: `/context` `/compact` `/clear` `/init` `/agents` `/mcp` `/plugin`
 `/code-review` `/security-review` `/verify` `/model` `/status` `/resume`.
-Kit workflow commands: **`/brainstorm` `/spec` `/plan-feature` `/ship` `/doc-sync`**.
+Kit workflow commands: **`/brainstorm` `/spec` `/plan-feature` `/ship-check` `/doc-sync`**.
 
 ### 5.5 Subagents & hooks
 - **Subagents** (`/agents`) — scoped helpers with their own context; delegate broad
@@ -314,7 +331,7 @@ Inside the ccvm Claude session:
 4. **Implement** — minimal code to pass each test. Watch the Redis model (`redis-core` skill: a key like `shortlink:<code>`, maybe a TTL); push back if it reaches for `KEYS`. Run Redis in the VM: `docker run -d -p 6379:6379 redis:latest`.
 5. *"add a Playwright test that creates a link in the UI and follows the redirect"* — uses `playwright-test` + the Playwright MCP.
 6. **`/code-review`** then **`/security-review`** — confirm input validation, no open redirect, no secrets.
-7. **`/ship`** — the full gate; try committing a fake secret once to watch the guard block it. 🙂
+7. **`/ship-check`** — the full gate; try committing a fake secret once to watch the guard block it. 🙂
 8. **`/doc-sync`** — make the `README` truly copy-paste runnable.
 9. **On the host:** `git-pr-merge --branch <branch> "feat: create-and-redirect"` → PR → CI → merged on `main`.
 
@@ -342,7 +359,7 @@ git pull && ./03-vm-up.sh      # refresh the VM after a kit update
 | Pin a file / save a fact | `@path/to/file` · start a line with `#` |
 | Think harder | add "think hard" / "ultrathink" |
 | Review code / security / behavior | `/code-review` · `/security-review` · `/verify` |
-| Run the workflow | `/brainstorm` `/spec` `/plan-feature` `/ship` `/doc-sync` |
+| Run the workflow | `/brainstorm` `/spec` `/plan-feature` `/ship-check` `/doc-sync` |
 | See MCP / skills | `/mcp` · `ls ~/.claude/skills` |
 | Screenshot a UI | `npx playwright screenshot --browser=chromium <url> out.png` |
 | Track usage / limit | `claude-monitor` (in the VM) · `npx ccusage@latest blocks --live` |

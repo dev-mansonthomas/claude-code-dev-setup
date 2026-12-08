@@ -36,7 +36,7 @@ host↔VM loop (host acts; VM agent learns the result).
 ## Non-goals
 
 - **No commit creation** — the VM Claude already commits; the utility only pushes/PRs/merges.
-- **No quality gate** — `/ship` (tests/lint/secrets/…) is assumed already run; these tools are pure
+- **No quality gate** — `/ship-check` (tests/lint/secrets/…) is assumed already run; these tools are pure
   git/GitHub automation.
 - **No multi-contributor logic** — solo assumption: no review waits, no merge-queue, no rebase wars
   (conflicts are *reported*, not resolved).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # git-pr-merge — take an already-committed branch all the way to merged on the base branch.
 # HOST-ONLY (needs GitHub creds): push -> open/reuse PR -> wait for CI -> squash-merge --delete-branch
-# -> fast-forward the base locally -> prune. Assumes /ship (tests/lint/…) already passed: it does NOT
+# -> fast-forward the base locally -> prune. Assumes /ship-check (tests/lint/…) already passed: it does NOT
 # commit and does NOT run a quality gate. Solo-repo assumptions (no review waits; never force-pushes).
 #
 # Usage: git-pr-merge [--branch <name>] [--base <name>] [--body-file <path>] [--no-footer] <title> [body]

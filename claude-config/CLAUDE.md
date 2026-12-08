@@ -30,7 +30,7 @@ For anything non-trivial, follow this loop and say which step you're in:
    style; no speculative abstraction.
 5. **Review** — run `/code-review` and, for anything touching auth/input/data,
    `/security-review`.
-6. **Ship** — run `/ship`: tests + lint + typecheck + build + dependency audit +
+6. **Ship** — run `/ship-check`: tests + lint + typecheck + build + dependency audit +
    secret scan + docs check must pass *before* proposing a commit.
 7. **Document** — update human + agent docs (`/doc-sync`).
 
@@ -106,7 +106,7 @@ from the host.** When driving a project toward deployment:
 - **Build — in the VM.** Compile, run tests, and build **Docker images** inside the VM (Docker =
   Colima). Default to **one combined image per app** (e.g. frontend + backend together) to save
   infra; split into multiple images only when parts scale or deploy independently. Keep the
-  `Dockerfile`(s) in the project's `deploy/` folder. `/ship` builds the image as a gate before shipping.
+  `Dockerfile`(s) in the project's `deploy/` folder. `/ship-check` builds the image as a gate before shipping.
 - **Git — local only.** Branch, commit, rebase in the VM. **Never** push, open PRs, or merge from
   the VM. When ready: **write the PR body to `debug/git/pr-body.md`** (a shared-mount file) and tell
   the user to run **`git-pr-merge --branch <branch> "<title>"`** on the **host**. **Never inline the

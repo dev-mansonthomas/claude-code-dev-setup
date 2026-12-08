@@ -124,7 +124,7 @@ Finally: run the build/tests you documented and paste the REAL output, then summ
 - Commit on a branch, then push/PR/merge **from the host** (see [isolation.md](isolation.md)):
   `docs: migrate agent docs from Augment to Claude Code`.
 
-After this, the normal loop applies — `/brainstorm → /spec → /plan-feature → … → /ship → deploy`,
+After this, the normal loop applies — `/brainstorm → /spec → /plan-feature → … → /ship-check → deploy`,
 with `/doc-sync` keeping docs in step with the code.
 
 ---

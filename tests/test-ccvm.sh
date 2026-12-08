@@ -10,7 +10,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 
 contains() { printf '%s' "$1" | grep -q -- "$2"; }
 yn()       { if "$@"; then echo yes; else echo no; fi; }
-unset CCVM_SAFE CCVM_YOLO CLAUDE_CODE_OAUTH_TOKEN CC_TOKEN_FILE
+unset CCVM_SAFE CCVM_YOLO CCVM_MODEL CCVM_EFFORT CLAUDE_CODE_OAUTH_TOKEN CC_TOKEN_FILE
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/home/Projects/app" "$T/bin" "$T/elsewhere"
@@ -37,7 +37,7 @@ for flag in -h --help; do
   assert_eq "$flag prints the help"          "$(yn contains "$HELP" 'USAGE')" "yes"
 done
 for s in "USAGE" "NEW PROJECT" "05-new-project.sh" "<project>" "claude-args" "WHAT A SESSION DOES" \
-         "PERMISSION MODE" "ENVIRONMENT VARIABLES" "EXIT STATUS" "EXAMPLES" "--worktree"; do
+         "PERMISSION MODE" "MODEL AND EFFORT" "ENVIRONMENT VARIABLES" "EXIT STATUS" "EXAMPLES" "--worktree"; do
   assert_eq "help covers: $s"                "$(yn contains "$HELP" "$s")" "yes"
 done
 # Drift guard: every ${VAR:-…} the script reads must be documented in the help.
@@ -77,5 +77,42 @@ assert_eq "outside ~/Projects is explained"  "$(yn contains "$OUT" "isn't mounte
 # --- 4. the token never appears on the VM command line -------------------------------------------
 CLAUDE_CODE_OAUTH_TOKEN=sk-secret-123 run_ccvm app
 assert_eq "token not in the VM command"      "$(yn contains "$(cat "$T/log")" 'sk-secret-123')" "no"
+
+# --- 5. model + effort defaults and overrides ---------------------------------------------------
+has_str() { printf '%s' "$1" | grep -qF -- "$2"; }   # fixed string: [1m] is not a bracket expression
+run_ccvm app
+assert_eq "default opusplan[1m] + high"      "$(yn has_str "$CMD" "auto --model 'opusplan[1m]' --effort high")" "yes"
+# The VM shell must receive the model literally, even when a file matches the glob opusplan[1m].
+: > "$T/home/Projects/app/opusplan1"
+cat > "$T/bin/claude" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@"
+EOF
+chmod +x "$T/bin/claude"
+ARGV="$(cd "$T/home/Projects/app" && PATH="$T/bin:/usr/bin:/bin" bash -c "${CMD#bash -lc }")"
+assert_eq "VM shell gets opusplan[1m] literally" "$(yn grep -qxF 'opusplan[1m]' <<<"$ARGV")" "yes"
+rm -f "$T/home/Projects/app/opusplan1" "$T/bin/claude"
+run_ccvm app --worktree s1
+assert_eq "defaults come after forwarded"    "$(yn has_str "$CMD" "auto --worktree s1 --model 'opusplan[1m]' --effort high")" "yes"
+CCVM_MODEL=opus CCVM_EFFORT=xhigh run_ccvm app
+assert_eq "CCVM_MODEL/CCVM_EFFORT override"  "$(yn has_str "$CMD" "--model 'opus' --effort xhigh")" "yes"
+CCVM_MODEL='opus[1m]' run_ccvm app
+assert_eq "CCVM_MODEL accepts [1m]"          "$(yn has_str "$CMD" "--model 'opus[1m]'")" "yes"
+CCVM_EFFORT='high[1m]' run_ccvm app
+assert_eq "CCVM_EFFORT refuses [ ] -> exit 2" "$CODE" "2"
+CCVM_MODEL='' CCVM_EFFORT='' run_ccvm app
+assert_eq "empty -> no --model"              "$(yn contains "$CMD" '--model')" "no"
+assert_eq "empty -> no --effort"             "$(yn contains "$CMD" '--effort')" "no"
+run_ccvm app --model sonnet
+assert_eq "forwarded --model replaces ours"  "$(yn contains "$CMD" 'opusplan')" "no"
+assert_eq "effort default kept"              "$(yn contains "$CMD" '--model sonnet --effort high')" "yes"
+CCVM_MODEL="opus'x" run_ccvm app
+assert_eq "quote in CCVM_MODEL -> exit 2"    "$CODE" "2"
+run_ccvm app --effort=max
+assert_eq "forwarded --effort= replaces ours" "$(yn contains "$CMD" '--effort high')" "no"
+CCVM_MODEL='opus;id' run_ccvm app
+assert_eq "unsafe CCVM_MODEL -> exit 2"      "$CODE" "2"
+assert_eq "unsafe CCVM_MODEL never runs"     "$CMD" ""
+unset CCVM_MODEL CCVM_EFFORT
 
 suite_summary "ccvm"
