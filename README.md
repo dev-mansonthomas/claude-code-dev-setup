@@ -436,7 +436,7 @@ Maven: point the local repo at a writable path â€” `mvn -Dmaven.repo.local=.m2 â
 | `scripts/` | the individual, re-runnable setup steps |
 | `claude-config/CLAUDE.md` | **global engineering standards** (loaded every session) |
 | `claude-config/settings.json` | model, permission allowlist, hook wiring (**host** profile: sandboxed) |
-| `claude-config/settings.vm.json` | **VM** overlay: sandbox off + max autonomy (merged over the base by `03-vm-up.sh`) |
+| `claude-config/settings.vm.json` | **VM** overlay: sandbox off + max autonomy (merged over the base by `03-vm-up.sh`; an org policy that requires the sandbox wins, see docs/isolation.md) |
 | `claude-config/hooks/git-secret-guard.sh` | blocks `git commit`/`push` if gitleaks finds a secret |
 | `claude-commands/` | `/brainstorm` `/spec` `/plan-feature` `/ship-check` `/doc-sync` |
 | `project-template/` | the template `05-new-project.sh` copies from |
