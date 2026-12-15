@@ -12,7 +12,7 @@ if [ -f "${KIT}/scripts/versions.env" ]; then
   # shellcheck source=/dev/null
   . "${KIT}/scripts/versions.env"
 fi
-: "${PW_MCP_VERSION:=0.0.81}"  # fallback if versions.env is missing
+: "${PW_MCP_VERSION:=0.0.87}"  # fallback if versions.env is missing
 
 say(){  printf '\033[34m•\033[0m %s\n' "$*"; }
 ok(){   printf '\033[32m✓\033[0m %s\n' "$*"; }
@@ -132,9 +132,10 @@ if has apt-get; then
 fi
 
 # grpcurl: probe gRPC endpoints. Not in apt — fetch the static binary from GitHub (like gitleaks).
-if ! has grpcurl; then
+gver="1.9.4"
+if ! has grpcurl || [ "$(grpcurl --version 2>&1 | awk '{print $2}')" != "v${gver}" ]; then
   say "installing grpcurl…"
-  gver="1.9.3"; case "$(uname -m)" in aarch64|arm64) garch="arm64";; *) garch="x86_64";; esac
+  case "$(uname -m)" in aarch64|arm64) garch="arm64";; *) garch="x86_64";; esac
   gt="$(mktemp -d)"
   if curl -fsSL "https://github.com/fullstorydev/grpcurl/releases/download/v${gver}/grpcurl_${gver}_linux_${garch}.tar.gz" -o "$gt/g.tgz" 2>/dev/null \
      && tar -xzf "$gt/g.tgz" -C "$gt" grpcurl 2>/dev/null \
@@ -163,8 +164,9 @@ fi
 # --- delta (git-delta: syntax-highlighted diffs + side-by-side conflict review; nice for worktree
 # streams that rebase on main). Prebuilt GitHub binary (apt lags). Wire it into git as the pager
 # ONLY when no pager is set, so a deliberate user choice isn't clobbered.
-if ! has delta; then
-  dver="0.19.2"; case "$(uname -m)" in aarch64|arm64) darch="aarch64";; *) darch="x86_64";; esac
+dver="0.23.0"
+if ! has delta || [ "$(delta --version 2>/dev/null | awk '{print $2}')" != "$dver" ]; then
+  case "$(uname -m)" in aarch64|arm64) darch="aarch64";; *) darch="x86_64";; esac
   say "installing delta ${dver} (${darch}-linux)…"
   dlt="$(mktemp -d)"; dsub="delta-${dver}-${darch}-unknown-linux-gnu"
   if curl -fsSL "https://github.com/dandavison/delta/releases/download/${dver}/${dsub}.tar.gz" -o "$dlt/d.tgz" 2>/dev/null \
@@ -187,9 +189,9 @@ fi
 # --- ast-grep (structural code search/rewrite on the AST; pairs with rg/fd for the file-search skill)
 # Prebuilt binary from GitHub releases (a .zip — unzip via python3 to avoid an extra dep). Install ONLY
 # the `ast-grep` binary: the archive also ships an `sg` alias that would collide with util-linux `sg`.
-if ! has ast-grep; then
+agver="0.51.4"
+if ! has ast-grep || [ "$(ast-grep --version 2>/dev/null | awk '{print $2}')" != "$agver" ]; then
   case "$(uname -m)" in aarch64|arm64) agarch="aarch64";; *) agarch="x86_64";; esac
-  agver="0.45.3"
   say "installing ast-grep ${agver} (${agarch}-linux)…"
   agt="$(mktemp -d)"
   if curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/${agver}/app-${agarch}-unknown-linux-gnu.zip" -o "$agt/ag.zip" 2>/dev/null \
@@ -324,9 +326,10 @@ fi
 # The VM runs the credential-free build-time checks — `tofu fmt -check`, `tofu init -backend=false`,
 # `tofu validate`. `tofu plan/apply` need cloud creds + backend state, so they stay on the HOST
 # (deploy side). Static binary from GitHub releases, like grpcurl/gitleaks.
-if ! has tofu; then
+tofuver="1.13.11"
+if ! has tofu || [ "$(tofu version 2>/dev/null | awk 'NR==1{print $2}')" != "v${tofuver}" ]; then
   say "installing OpenTofu (tofu — validate/fmt in the VM; plan/apply stay on the host)…"
-  tofuver="1.12.3"; case "$(uname -m)" in aarch64|arm64) tofuarch="arm64";; *) tofuarch="amd64";; esac
+  case "$(uname -m)" in aarch64|arm64) tofuarch="arm64";; *) tofuarch="amd64";; esac
   tft="$(mktemp -d)"
   if curl -fsSL "https://github.com/opentofu/opentofu/releases/download/v${tofuver}/tofu_${tofuver}_linux_${tofuarch}.tar.gz" -o "$tft/t.tgz" 2>/dev/null \
      && tar -xzf "$tft/t.tgz" -C "$tft" tofu 2>/dev/null \
@@ -342,8 +345,8 @@ fi
 # Same posture as tofu: `packer fmt`, `packer validate`, `packer init` are credential-free
 # build-time checks and run here. `packer build` provisions real cloud images (needs cloud creds),
 # so it stays on the HOST (deploy side). Pinned zip from releases.hashicorp.com + its SHA256SUMS.
-PACKER_VERSION="1.16.0"
-if ! has packer; then
+PACKER_VERSION="1.16.3"
+if ! has packer || [ "$(packer version 2>/dev/null | awk 'NR==1{print $2}')" != "v${PACKER_VERSION}" ]; then
   case "$(uname -m)" in aarch64|arm64) pkarch="arm64";; *) pkarch="amd64";; esac
   say "installing Packer ${PACKER_VERSION} (${pkarch}-linux; fmt/validate/init in the VM, build stays on the host)…"
   pkt="$(mktemp -d)"; pkzip="packer_${PACKER_VERSION}_linux_${pkarch}.zip"
@@ -485,8 +488,9 @@ fi
 # --- task (go-task: Taskfile.yml runner — many projects' entry point: `task ci`, `task up`, …) -
 # Pinned release tarball + its published task_checksums.txt (SHA-256). To bump: set taskver to
 # the latest tag of github.com/go-task/task, then re-run ./03-vm-up.sh.
-if ! has task; then
-  taskver="v3.54.0"; case "$(uname -m)" in aarch64|arm64) taskarch="arm64";; *) taskarch="amd64";; esac
+taskver="v3.55.0"
+if ! has task || [ "v$(task --version 2>/dev/null | awk '{print $NF}' | sed 's/^v//')" != "$taskver" ]; then
+  case "$(uname -m)" in aarch64|arm64) taskarch="arm64";; *) taskarch="amd64";; esac
   say "installing task ${taskver} (${taskarch}-linux)…"
   tkt="$(mktemp -d)"; tktar="task_linux_${taskarch}.tar.gz"
   if curl -fsSL "https://github.com/go-task/task/releases/download/${taskver}/${tktar}" -o "$tkt/$tktar" 2>/dev/null \
@@ -506,8 +510,9 @@ fi
 # so its kubeconfig grants nothing outside the VM: `kind create cluster`, then kubectl/helm
 # against THAT cluster, is fine here. Remote/cloud clusters stay host-side. Pinned binary + its
 # published .sha256sum. To bump: set kindver to the latest tag of github.com/kubernetes-sigs/kind.
-if ! has kind; then
-  kindver="v0.33.0"; case "$(uname -m)" in aarch64|arm64) kindarch="arm64";; *) kindarch="amd64";; esac
+kindver="v0.33.0"
+if ! has kind || [ "$(kind version 2>/dev/null | awk '{print $2}')" != "$kindver" ]; then
+  case "$(uname -m)" in aarch64|arm64) kindarch="arm64";; *) kindarch="amd64";; esac
   say "installing kind ${kindver} (${kindarch}-linux)…"
   kdt="$(mktemp -d)"; kdbin="kind-linux-${kindarch}"
   if curl -fsSL "https://github.com/kubernetes-sigs/kind/releases/download/${kindver}/${kdbin}" -o "$kdt/$kdbin" 2>/dev/null \
@@ -581,9 +586,9 @@ fi
 # so we verify the bytes before installing. To bump: set OBSCURA_VERSION and recompute both SHA256s
 # (`shasum -a 256 obscura-<arch>-linux-stealth.tar.gz`). The notifier below flags newer releases.
 # The pin is the desired state: a VM with another installed version is upgraded/downgraded to it.
-OBSCURA_VERSION="0.2.6"
-OBSCURA_SHA256_AARCH64="403b4c8e3bcf777748a870fbb32c9281e997a6c30c5f8377c17305287fc3811f"
-OBSCURA_SHA256_X86_64="ac8057374ec1b5cabb78ea2d08b2ed890d21d156a42b1ac23357fd049edc08c5"
+OBSCURA_VERSION="0.2.9"
+OBSCURA_SHA256_AARCH64="9095f97a6d6c6dfed88a95bc8ee2eb91d2a7d002dbe9f25d64d511a7cc7657ea"
+OBSCURA_SHA256_X86_64="4404ed0ca6f96152a1f57aae2dc3dd41e138da16ac5182d03cdec97a2de28d2f"
 if ! has obscura || [ "$(obscura --version 2>/dev/null | awk 'NR==1{print $2}')" != "$OBSCURA_VERSION" ]; then
   case "$(uname -m)" in
     aarch64|arm64) obarch="aarch64"; obsha="$OBSCURA_SHA256_AARCH64" ;;
@@ -598,6 +603,9 @@ if ! has obscura || [ "$(obscura --version 2>/dev/null | awk 'NR==1{print $2}')"
       warn "obscura SHA256 mismatch (got ${got:-none}, want $obsha) — NOT installing (tampering or stale pin)."
     elif tar -xzf "$ot/o.tgz" -C "$ot" 2>/dev/null; then
       obin="$(find "$ot" -type f -name obscura 2>/dev/null | head -1)"
+      # Recent releases also ship an obscura-worker helper next to the binary; install it alongside.
+      owk="$(find "$ot" -type f -name obscura-worker 2>/dev/null | head -1)"
+      if [ -n "$owk" ]; then sudo install "$owk" /usr/local/bin/obscura-worker 2>/dev/null || warn "obscura-worker install failed"; fi
       if [ -n "$obin" ] && sudo install "$obin" /usr/local/bin/obscura 2>/dev/null; then
         ok "obscura ${OBSCURA_VERSION} installed ($(/usr/local/bin/obscura --version 2>/dev/null | head -1))"
       else
