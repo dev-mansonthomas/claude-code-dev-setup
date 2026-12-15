@@ -23,11 +23,7 @@ say "Provisioning the VM as a Claude Code dev box…"
 
 # --- base tools ------------------------------------------------------------
 # zsh: match the host's interactive shell (Claude's command tool still runs bash, so keep scripts
-# POSIX/bash-portable). NB: we deliberately do NOT install bubblewrap/socat — they'd make Claude
-# Code ENABLE its Bash sandbox, which then prompts "(unsandboxed)" per command; the VM is the
-# boundary, so we run with NO inner sandbox + a broad allow-list (see settings.vm.json); the primary
-# launcher `ccvm` starts Claude in `auto` mode via the CLI flag (settings' defaultMode is a fallback).
-# /doctor then shows a cosmetic "sandbox: missing bubblewrap" note — expected and harmless.
+# POSIX/bash-portable).
 if has apt-get; then
   sudo apt-get update -qq >/dev/null 2>&1 || true
   # python3-venv gives stdlib `python3 -m venv` its `ensurepip` (Ubuntu splits it out); python3-pip
@@ -38,6 +34,40 @@ fi
 # Make zsh the interactive login shell for this user (matches the host).
 if has zsh && [ "$(getent passwd "$(id -un)" | cut -d: -f7)" != "$(command -v zsh)" ]; then
   if sudo chsh -s "$(command -v zsh)" "$(id -un)" 2>/dev/null; then ok "zsh is the VM login shell"; else warn "could not chsh to zsh (cosmetic)."; fi
+fi
+
+# --- Claude Code's Bash sandbox: bubblewrap + socat ------------------------------------------
+# The kit's own VM profile turns the inner sandbox OFF (the VM is the boundary), but an organization's
+# managed settings win: the Redis policy sets sandbox.enabled + sandbox.failIfUnavailable, so without
+# bubblewrap Claude refuses to start ("sandbox required but unavailable"). Install it so Claude starts;
+# commands then run sandboxed under that policy (its network allowlist, write limits), and a command the
+# sandbox blocks is retried unsandboxed through the normal permission flow (auto mode's classifier).
+# Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor
+# (kernel.apparmor_restrict_unprivileged_userns=1), which breaks bwrap; a profile scoped to /usr/bin/bwrap
+# grants it `userns` (Ubuntu's own pattern for such apps) instead of lifting the restriction system-wide.
+if has apt-get; then
+  sudo apt-get install -y -qq bubblewrap socat >/dev/null 2>&1 || warn "could not install bubblewrap/socat"
+fi
+if has bwrap && [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && has apparmor_parser; then
+  bwprof=/etc/apparmor.d/bwrap
+  bwwant='abi <abi/4.0>,
+include <tunables/global>
+
+# Installed by claude-code-dev-setup (vm-provision.sh): lets bubblewrap create user namespaces.
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}'
+  if [ "$(cat "$bwprof" 2>/dev/null)" != "$bwwant" ]; then
+    if ! { printf '%s\n' "$bwwant" | sudo tee "$bwprof" >/dev/null && sudo apparmor_parser -r "$bwprof"; }; then
+      warn "could not load the AppArmor profile for bwrap"
+    fi
+  fi
+fi
+if has bwrap && bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true 2>/dev/null; then
+  ok "bubblewrap works (Claude Code's Bash sandbox can start)"
+else
+  warn "bubblewrap is missing or cannot create a sandbox — Claude Code will refuse to start if the org policy requires the sandbox"
 fi
 
 # --- git identity: inherit the host's by default (so VM commits aren't anonymous) ----------
@@ -62,8 +92,8 @@ fi
 # DNS (dig/host/nslookup), port reachability (telnet, nc), path+latency (ping/traceroute/mtr),
 # packet capture (tcpdump, and tshark = Wireshark's CLI — the closest thing the agent can use;
 # capture needs sudo/CAP_NET_RAW, which `lima` has), listening sockets (ss/netstat/lsof), a direct
-# TLS/cert inspection (openssl). (redis-cli comes from the official Redis repo below — 8.x.) We still
-# SKIP socat — like bubblewrap it makes Claude Code re-enable its Bash sandbox.
+# TLS/cert inspection (openssl). (redis-cli comes from the official Redis repo below — 8.x.) socat is
+# installed with bubblewrap above (Claude Code's sandbox needs both).
 # DEBIAN_FRONTEND=noninteractive silences tshark's "allow non-root capture?" debconf prompt
 # (default no; use `sudo tshark`/`sudo tcpdump`).
 if has apt-get; then
@@ -629,7 +659,7 @@ if has jq; then
 fi
 
 # --- VM settings profile: the VM is the security boundary, so it runs the OPPOSITE posture to the
-#     host — NO inner Bash sandbox + full autonomy via a BROAD allow-list (all Bash, file edits,
+#     host — NO inner Bash sandbox (unless an org policy forces it, see the bubblewrap block) + full autonomy via a BROAD allow-list (all Bash, file edits,
 #     WebSearch/WebFetch, the MCP servers). settings.json sets defaultMode=acceptEdits as a fallback,
 #     but `ccvm` launches Claude with `--permission-mode auto` (the CLI flag overrides defaultMode),
 #     so `auto` is the actual posture of the primary workflow. Result: no authorization prompts,
@@ -645,7 +675,7 @@ if has jq && [[ -f "$base" && -f "$overlay" ]]; then
             | (.[0] * .[1]) | .permissions.allow = (($ba + $oa) | unique)' \
         "$base" "$overlay" > "$tmp" 2>/dev/null; then
     rm -f "$us"; mv "$tmp" "$us"
-    ok "VM settings profile written (sandbox off + broad allow-list = full autonomy; refreshed from the kit each run)"
+    ok "VM settings profile written (kit posture: sandbox off + broad allow-list; an org policy can still force the sandbox on; refreshed each run)"
   else
     rm -f "$tmp"; warn "could not build VM settings.json — keeping the symlinked host profile."
   fi

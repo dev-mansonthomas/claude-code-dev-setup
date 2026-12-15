@@ -60,8 +60,17 @@ push…) while everything else runs hands-off.
 > **Why not `bypassPermissions` / `--dangerously-skip-permissions`?** It's **disabled by org policy** on
 > managed (Redis Enterprise) accounts — a no-op there — and was buggy besides. **`--permission-mode auto`**
 > is the reliable autonomous mechanism (`ccvm` exposes `CCVM_SAFE=1` for acceptEdits-only, and `CCVM_YOLO=1`
-> to request bypass where policy allows). We deliberately **do not install bubblewrap**, so `/doctor` shows a cosmetic
-> *"sandbox: missing bubblewrap"* — expected; installing it would re-enable the sandbox and bring prompts back.
+> to request bypass where policy allows).
+
+> **Org policy can force the inner sandbox back on.** Managed settings outrank `settings.vm.json`. The Redis
+> policy sets `sandbox.enabled` and `sandbox.failIfUnavailable`, so without bubblewrap Claude refuses to start
+> in the VM (*"sandbox required but unavailable"*). `vm-provision.sh` therefore installs **bubblewrap + socat**,
+> plus an AppArmor profile scoped to `/usr/bin/bwrap`. Ubuntu 24.04 blocks unprivileged user namespaces by
+> default (`kernel.apparmor_restrict_unprivileged_userns=1`), and the profile grants `userns` to bwrap only
+> instead of lifting that restriction system-wide. Under that policy, Bash commands run sandboxed, with the
+> org's network allowlist and write limits. A command the sandbox blocks is retried unsandboxed through the
+> normal permission flow (auto mode's classifier, plus the org's own guard hook). Expect some extra friction
+> on installs, caches outside the project, and hosts missing from the allowlist.
 
 ## Monitoring (Grafana) lives in the VM
 No second VM — the OTEL/Grafana stack runs in the same Colima VM:
