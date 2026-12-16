@@ -453,14 +453,19 @@ Maven: point the local repo at a writable path â€” `mvn -Dmaven.repo.local=.m2 â
 ```bash
 git -C path/to/claude-code-dev-setup pull   # get the latest kit (config symlinks update automatically)
 ./01-setup.sh                                  # idempotent re-run: MCP, global config; REPORTS skill updates
-skills-update                                  # review what changed in each skill source and apply it
+skills-update                                  # apply clean skill updates, ask for those with risk signals
 # Claude Code self-updates in the background
 ```
 
 Skill sources are third-party and unpinned, so their updates are **never applied unattended**:
-`01-setup.sh` and the VM provisioning only report what is waiting, and `skills-update` shows the diff
-per source and asks before applying (`--check` lists only; `--yes` / `SKILLS_AUTO_APPLY=1` applies
-unreviewed). `AUTO_YES=1` does not approve them.
+`01-setup.sh` and the VM provisioning only report what is waiting. `skills-update` scans each update
+of the skills you link for **risk signals** (new/changed script, new executable, binary, hook or
+settings/MCP/plugin config, `allowed-tools`, `curl`/`wget`, pipe-to-shell, `eval`, `sudo`, `rm -rf`,
+credential paths). A clean update (prose/docs only) is applied with a one-line summary; one with
+signals is shown with the signals, the latest upstream commit and the diffstat, and waits for your
+`y`. `--ask-all` asks for every update; `--check` lists only (with the signal count); `--yes` /
+`SKILLS_AUTO_APPLY=1` applies unreviewed. `AUTO_YES=1` does not approve them. Signals are
+heuristics, not a proof: a skill's prose is itself instructions.
 
 **Existing projects** don't auto-update (the scaffold is a one-time copy). Global config
 (`~/.claude`) is covered by the pull above. To pull updated kit *infra* files (secret-scan

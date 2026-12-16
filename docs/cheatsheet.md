@@ -74,8 +74,9 @@ claude -p "…"     # headless (scripts/CI)
 ## Skills upkeep
 ```bash
 ls ~/.claude/skills          # installed skills
-skills-update                   # review + apply upstream skill updates (asks per source; exit 1 if any source failed)
-skills-update --check           # only list which sources have updates waiting
+skills-update                   # apply clean skill updates, ask for risky ones (exit 1 if any source failed)
+skills-update --ask-all         # ask for every update, even clean ones
+skills-update --check           # only list which sources have updates waiting (+ risk-signal count)
 ./01-setup.sh                   # idempotent: config + MCP; reports (does NOT apply) skill updates
 ./02-doctor.sh                  # full health check
 ./03-vm-up.sh --help            # every environment variable of the VM bring-up, with consequences

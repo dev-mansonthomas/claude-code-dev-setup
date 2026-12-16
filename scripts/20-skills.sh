@@ -11,12 +11,18 @@
 # fetched and compared, but new upstream content is only APPLIED after review. Three modes:
 #   --check   (default; used by 01-setup.sh and by VM provisioning, which have no terminal and never
 #             prompt) fetch, report which sources have updates waiting, change nothing.
-#   --review  (what `skills-update` runs) per source: show what changed (files, added/removed
-#             skills), then ask [y/N]. Needs a terminal; without one it falls back to --check.
-#   --yes     apply every update without asking (same as SKILLS_AUTO_APPLY=1).
+#   --review  (what `skills-update` runs) per source: scan the changed files of the LINKED skills for
+#             risk signals (new/changed script, new executable, binary, hook/settings/MCP/plugin
+#             config, allowed-tools, curl/wget, pipe-to-shell/eval/sudo/rm -rf, credential paths).
+#             None -> apply with a one-line summary. Any -> show the signals, the latest upstream
+#             commit and the diffstat, then ask [y/N]. Needs a terminal; else falls back to --check.
+#   --ask-all --review, but ask [y/N] for every update, even one with no risk signal.
+#   --yes     apply every update without asking or scanning (same as SKILLS_AUTO_APPLY=1).
+# Signals are heuristics, not a proof: a SKILL.md's prose is itself instructions. --check reports the
+# signal count per source.
 # A first install (no clone yet) is applied directly: choosing the sources is the user's decision.
 #
-# Usage: 20-skills.sh [--check | --review | --yes] [--strict] [-h | --help]
+# Usage: 20-skills.sh [--check | --review | --ask-all | --yes] [--strict] [-h | --help]
 #   --strict   exit 1 if any source failed to clone/fetch/apply. Default: always exit 0, so a flaky
 #              network never aborts 01-setup.sh or VM provisioning. `skills-update` passes --strict.
 #
@@ -39,6 +45,7 @@ SKILLS_DIR="$HOME/.claude/skills"
 SRC_DIR="${SKILLS_SRC_DIR:-$HOME/.claude/skill-sources}"
 
 MODE=check          # check | review | yes
+ASK_ALL=0           # 1 = --ask-all: --review asks even when an update raises no risk signal
 STRICT=0
 if [[ "${SKILLS_AUTO_APPLY:-0}" == "1" ]]; then MODE=yes; fi
 
@@ -175,14 +182,112 @@ skill_changes() {  # skill_changes <dir> <filter> — "+name" added, "-name" rem
   # ^ de-duplicate: a repo can ship the same skill twice (skills/x and plugins/p/skills/x).
 }
 
-show_update() {  # show_update <name> <dir> <changes> <nfiles>
-  local name="$1" dir="$2" changes="$3" nfiles="$4" stat nlines
+# --- risk signals -------------------------------------------------------------------------------
+# Heuristics that decide whether --review must ask. They flag what can run code or widen
+# permissions; they are NOT a proof of safety (a SKILL.md's prose is itself instructions).
+SCRIPT_EXT_RE='\.(sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|ps1|php)$'
+RISK_SHOW_MAX=20
+
+in_scope() {  # in_scope <path> <filter> — true when <path> belongs to a skill the filter links
+  local path="$1" filter="$2" n
+  if [[ -z "$filter" ]]; then return 0; fi
+  for n in $filter; do
+    case "/$path" in */"$n"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+_risk_raw() {  # _risk_raw <dir> <filter> — "CODE<TAB>path<TAB>detail" lines, unsorted, may repeat
+  local dir="$1" filter="$2" st path a b
+  while IFS=$'\t' read -r st path; do
+    [[ -n "$path" ]] || continue
+    in_scope "$path" "$filter" || continue
+    if [[ "$path" =~ $SCRIPT_EXT_RE ]]; then
+      case "$st" in
+        A) printf 'NEW_SCRIPT\t%s\tnew script\n' "$path" ;;
+        M) printf 'SCRIPT_CHANGED\t%s\tscript modified\n' "$path" ;;
+      esac
+    fi
+    if [[ "$st" != D ]]; then
+      case "/$path" in
+        */hooks/*|*/settings.json|*/settings.local.json|*/.mcp.json|*/plugin.json|*/.claude-plugin/*)
+          printf 'CONFIG\t%s\thooks / settings / MCP / plugin config\n' "$path" ;;
+      esac
+    fi
+  done < <(git -C "$dir" diff --no-renames --name-status HEAD FETCH_HEAD 2>/dev/null)
+
+  # New executables: " create mode 100755 <path>" or " mode change 100644 => 100755 <path>".
+  while read -r a b path; do
+    case "$a $b" in
+      "create mode") case "$path" in 100755\ *) path="${path#100755 }" ;; *) continue ;; esac ;;
+      "mode change") case "$path" in *"=> 100755 "*) path="${path#*=> 100755 }" ;; *) continue ;; esac ;;
+      *) continue ;;
+    esac
+    if in_scope "$path" "$filter"; then printf 'EXECUTABLE\t%s\tfile is executable\n' "$path"; fi
+  done < <(git -C "$dir" diff --no-renames --summary HEAD FETCH_HEAD 2>/dev/null)
+
+  while IFS=$'\t' read -r a b path; do
+    if [[ "$a" == - && "$b" == - ]] && in_scope "$path" "$filter"; then
+      printf 'BINARY\t%s\tbinary file added/changed\n' "$path"
+    fi
+  done < <(git -C "$dir" diff --no-renames --numstat HEAD FETCH_HEAD 2>/dev/null)
+
+  # Added lines only (-U0). The path comes from the "+++ b/<path>" header of each file section.
+  git -C "$dir" -c core.quotePath=false diff --no-renames --no-color --no-ext-diff -U0 HEAD FETCH_HEAD 2>/dev/null \
+    | awk -v filter="$filter" '
+      function scope(p,   n, i, names) {
+        if (filter == "") return 1
+        n = split(filter, names, " ")
+        for (i = 1; i <= n; i++) if (index("/" p, "/" names[i] "/")) return 1
+        return 0
+      }
+      function flag(code, what) {
+        s = substr(line, 1, 80); gsub(/\t/, " ", s)
+        printf "%s\t%s\t%s: %s\n", code, path, what, s
+      }
+      /^diff --git / { hdr = 1; path = ""; next }
+      hdr && /^\+\+\+ / { path = (substr($0, 5) == "/dev/null") ? "" : substr($0, 7); next }
+      hdr && /^@@/ { hdr = 0; ok = (path != "" && scope(path)); next }
+      hdr { next }
+      ok && /^\+/ {
+        line = substr($0, 2); l = tolower(line)
+        if (path ~ /(^|\/)SKILL\.md$/ && l ~ /allowed[-_]tools/) flag("ALLOWED_TOOLS", "permissions line")
+        if (l ~ /(^|[^a-z0-9_-])(curl|wget)([^a-z0-9_-]|$)/ || l ~ /invoke-webrequest|invoke-restmethod/) flag("NETWORK", "download")
+        if (l ~ /\|[ \t]*(sudo[ \t]+)?(ba|z|da|k)?sh([^a-z0-9_]|$)/ || l ~ /(^|[^a-z0-9_])eval[ \t(]/ \
+            || l ~ /base64[ \t]+(-d|-D|--decode)/ || l ~ /chmod[ \t]+[ugoa]*\+x/ \
+            || l ~ /(^|[^a-z0-9_])sudo[ \t]/ || l ~ /rm[ \t]+-[a-z]*(rf|fr)/) flag("EXEC", "runs code")
+        if (line ~ /\.ssh\/id_|\.aws\/credentials|\.git-credentials|\.netrc|[A-Z0-9]_API_KEY|[A-Z0-9]_TOKEN([^A-Za-z0-9_]|$)/) flag("SECRETS", "credential")
+      }'
+}
+
+risk_flags() {  # risk_flags <dir> <filter> — "CODE: path — detail", one per code+file, in scope only
+  # tr strips control bytes (but tab/newline) so upstream content cannot inject terminal escapes.
+  _risk_raw "$1" "$2" | LC_ALL=C tr -d '\000-\010\013-\037\177' \
+    | awk -F'\t' '!seen[$1 FS $2]++ { printf "%s: %s — %s\n", $1, $2, $3 }'
+}
+
+show_flags() {  # show_flags <flags> — print at most RISK_SHOW_MAX lines, then the remaining count
+  local flags="$1" n
+  n="$(printf '%s\n' "$flags" | grep -c . || true)"
+  printf '   %srisk signal(s): %s%s\n' "$C_YELLOW" "$n" "$C_RESET"
+  printf '%s\n' "$flags" | sed -n "1,${RISK_SHOW_MAX}p" | sed 's/^/     /'
+  if [[ "$n" -gt "$RISK_SHOW_MAX" ]]; then printf '     ... (%s more)\n' "$((n - RISK_SHOW_MAX))"; fi
+}
+
+latest_commit() {  # latest_commit <dir> — "<sha> <date> <subject>" of FETCH_HEAD, control bytes stripped
+  git -C "$1" log -1 --format='%h %ad %s' --date=short FETCH_HEAD 2>/dev/null | LC_ALL=C tr -d '\000-\037\177'
+}
+
+show_update() {  # show_update <name> <dir> <changes> <nfiles> [flags]
+  local name="$1" dir="$2" changes="$3" nfiles="$4" flags="${5:-}" stat nlines
   printf '\n%s── %s: %s → %s  (%s file(s) changed)%s\n' "$C_BOLD" "$name" "$SYNC_OLD" "$SYNC_NEW" "$nfiles" "$C_RESET"
+  printf '   latest upstream commit: %s\n' "$(latest_commit "$dir")"
   if [[ -n "$changes" ]]; then
     printf '   skills: %s\n' "$(printf '%s' "$changes" | tr '\n' ' ')"
   else
     printf '   skills: none added/removed/changed (supporting files only)\n'
   fi
+  if [[ -n "$flags" ]]; then show_flags "$flags"; fi
   stat="$(git -C "$dir" diff --stat HEAD FETCH_HEAD 2>/dev/null || true)"
   nlines="$(printf '%s\n' "$stat" | wc -l | tr -d ' ')"
   printf '%s\n' "$stat" | sed -n '1,30p' | sed 's/^/   /'
@@ -195,7 +300,7 @@ show_update() {  # show_update <name> <dir> <changes> <nfiles>
 # sync_repo <url> <dir> <filter> — clone when absent, else fetch and apply per MODE. Never exits.
 # Sets SYNC to: cloned | uptodate | updated | pending | declined | failed  (SYNC_OLD/SYNC_NEW = short SHAs).
 sync_repo() {
-  local url="$1" dir="$2" filter="$3" name out old_full new_full changes nfiles sk apply=0 decision=""
+  local url="$1" dir="$2" filter="$3" name out old_full new_full changes nfiles sk flags nflags apply=0 decision=""
   name="$(basename "$dir")"
   SYNC=""; SYNC_OLD=""; SYNC_NEW=""
   mkdir -p "$SRC_DIR"
@@ -223,12 +328,22 @@ sync_repo() {
 
   changes="$(skill_changes "$dir" "$filter")"
   nfiles="$(git -C "$dir" diff --no-renames --name-only HEAD FETCH_HEAD 2>/dev/null | wc -l | tr -d ' ')"
+  flags=""
+  if [[ "$MODE" != yes ]]; then flags="$(risk_flags "$dir" "$filter")"; fi
+  nflags="$(printf '%s' "$flags" | grep -c . || true)"
   case "$MODE" in
     yes) apply=1 ;;
     review)
       if is_tty; then
-        show_update "$name" "$dir" "$changes" "$nfiles"
-        if confirm_apply "$name"; then apply=1; else decision=declined; fi
+        if [[ -z "$flags" && "$ASK_ALL" != 1 ]]; then
+          sk="$(printf '%s' "$changes" | tr '\n' ' ')"; sk="${sk% }"
+          info "$name: $SYNC_OLD → $SYNC_NEW — $(latest_commit "$dir") ($nfiles file(s); skills: ${sk:-none})"
+          info "$name: no risk signal (no script, executable, binary, hook/config, permission, download or credential change) → applying"
+          apply=1
+        else
+          show_update "$name" "$dir" "$changes" "$nfiles" "$flags"
+          if confirm_apply "$name"; then apply=1; else decision=declined; fi
+        fi
       else
         warn "$name: --review needs a terminal; falling back to --check"
       fi ;;
@@ -250,7 +365,7 @@ sync_repo() {
   SYNC="${decision:-pending}"
   if [[ "$SYNC" == pending ]]; then
     sk="$(printf '%s' "$changes" | tr '\n' ' ')"; sk="${sk% }"
-    info "$name: update waiting $SYNC_OLD → $SYNC_NEW ($nfiles file(s); skills: ${sk:-none})"
+    info "$name: update waiting $SYNC_OLD → $SYNC_NEW ($nfiles file(s); skills: ${sk:-none}; $nflags risk signal(s))"
   fi
   return 0
 }
@@ -284,6 +399,7 @@ parse_args() {
     case "$1" in
       --check)   MODE=check ;;
       --review)  MODE=review ;;
+      --ask-all) MODE=review; ASK_ALL=1 ;;
       --yes|-y)  MODE=yes ;;
       --strict)  STRICT=1 ;;
       -h|--help) usage; exit 0 ;;
