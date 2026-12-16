@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # skills-update — review and apply upstream updates to the globally-installed Agent Skills.
 #
-# For every skill source in ~/.claude/skill-sources: fetch the latest upstream, show what changed
-# (files, skills added/removed/changed), and ask before applying. Nothing changes until you answer y.
-# Skills are third-party and unpinned, and a skill is instructions Claude follows (it can bundle
-# scripts), so updates are never applied behind your back.
+# For every skill source in ~/.claude/skill-sources: fetch the latest upstream and scan what changed
+# in the skills you actually link for risk signals: a new or changed script, a new executable, a
+# binary, hook/settings/MCP/plugin config, an `allowed-tools` change, curl/wget, pipe-to-shell /
+# eval / sudo / rm -rf, credential paths. An update with no signal (prose/docs only) is applied with
+# a one-line summary. An update with signals is shown (signals, latest upstream commit, diffstat)
+# and only applied if you answer y. Signals are heuristics: a SKILL.md's prose is itself
+# instructions, so use --ask-all if you want to read every update.
 #
-# Usage: skills-update [--check | --yes] [-h | --help]
-#   (no option)  review each source with updates and ask [y/N]; needs a terminal.
-#   --check      only report which sources have updates waiting; change nothing.
-#   --yes, -y    apply every update without asking (same effect as SKILLS_AUTO_APPLY=1).
+# Usage: skills-update [--check | --ask-all | --yes] [-h | --help]
+#   (no option)  auto-apply clean updates, ask [y/N] for those with risk signals; needs a terminal.
+#   --ask-all    ask [y/N] for every update, even clean ones (the pre-signal behaviour).
+#   --check      only report which sources have updates waiting (+ their signal count); change nothing.
+#   --yes, -y    apply every update without asking or scanning (same effect as SKILLS_AUTO_APPLY=1).
 #
 # Exit status: 0 when every source was fetched/handled; 1 if any source failed (offline, deleted or
 # private repo, unreadable clone) — so a script or a glance at $? can tell "nothing updated" from

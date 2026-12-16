@@ -96,8 +96,9 @@ collector in the VM automatically.
   **mounted** repo, so editing the kit on the host updates the VM too.
 - **Skill updates are gated.** Skill sources are third-party and unpinned, and a skill is instructions
   Claude follows. `./03-vm-up.sh` therefore only *detects* upstream updates and reports them; nothing is
-  applied until you run **`skills-update`** in the VM, which shows what changed per source (files, skills
-  added/removed) and asks before applying. `AUTO_YES=1` does **not** approve updates; the explicit
+  applied until you run **`skills-update`** in the VM. It applies updates that raise no risk signal
+  (prose/docs only) and shows + asks for those that do (scripts, executables, binaries, hooks/config,
+  `allowed-tools`, downloads, pipe-to-shell, credential paths); `--ask-all` asks for every update. `AUTO_YES=1` does **not** approve updates; the explicit
   opt-out is `SKILLS_AUTO_APPLY=1 ./03-vm-up.sh` (applies unreviewed).
 - **Options are environment variables.** `./03-vm-up.sh --help` lists every one with its consequences,
   and the same list is recapped at the end of each run. Only documented variables are forwarded into

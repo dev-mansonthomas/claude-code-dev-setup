@@ -261,9 +261,10 @@ task matches one, invoke it yourself without being asked (you may also name one 
 - **Keeping skills current** → skill sources are git clones under `~/.claude/skill-sources`.
   `./03-vm-up.sh` / `01-setup.sh` only **fetch and report** which sources have upstream updates; they
   are **never applied unattended** (third-party, unpinned, and a skill is instructions you follow).
-  Run **`skills-update`** to review each source's diff (files, skills added/removed) and approve it
-  (`--check` lists only; `--yes` / `SKILLS_AUTO_APPLY=1` applies unreviewed; `AUTO_YES=1` does **not**
-  approve). If a provisioning log says "updates waiting", tell the user to run `skills-update`; don't
+  Run **`skills-update`**: it auto-applies updates with no **risk signal** (prose/docs only) and asks
+  for those with signals (scripts, executables, binaries, hooks/config, `allowed-tools`, downloads,
+  pipe-to-shell, credentials) (`--ask-all` asks for all; `--check` lists only; `--yes` /
+  `SKILLS_AUTO_APPLY=1` applies unreviewed; `AUTO_YES=1` does **not** approve). If a provisioning log says "updates waiting", tell the user to run `skills-update`; don't
   apply them yourself.
 
 ## Tech stack defaults (override per project)
