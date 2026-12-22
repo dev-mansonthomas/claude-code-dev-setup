@@ -227,21 +227,19 @@ Full guide + caveats: **[docs/isolation.md](docs/isolation.md)**.
 Claude in the VM has no browser, so authenticate it with a long-lived token generated on the
 **host** (this needs a Claude Pro/Max/Team/Enterprise subscription). One command does it:
 ```bash
-./04-vm-auth.sh           # runs `claude setup-token`, then stores the token host-side (chmod 600)
+./04-vm-auth.sh           # creates the host-only token file (chmod 600), then runs `claude setup-token`
 ```
-When the token is printed, **just copy it** (select + ⌘C): the script watches the clipboard and
-picks it up by itself — no paste, no Enter — then clears the clipboard and confirms with
-`Token received: sk-ant-oat01-… (N characters)`. A token already in the clipboard before the run is
-ignored; after 5 minutes without a new one it gives up and saves nothing. (Without `pbpaste`, e.g. a
-Linux host: paste it and press Enter.) Anything that isn't one valid token is refused. Afterwards clear the terminal's scrollback (⌘K): the token is shown there.
-To switch the VM to **another Anthropic account**, sign the browser into that account on claude.ai and
-re-run `./04-vm-auth.sh`, then restart your `ccvm` sessions and check `/status`.
-Under the hood that is just:
+`claude setup-token` opens a browser, then prints an `sk-ant-oat01-…` token. The script then shows the
+file to put it in — write it there yourself:
 ```bash
-claude setup-token        # on the HOST: opens a browser, then prints an sk-ant-oat01-… token (copy it)
-mkdir -p ~/.config/claude-code-dev-setup && umask 077
-pbpaste > ~/.config/claude-code-dev-setup/oauth-token    # paste the copied token here (host-only, chmod 600)
+vi ~/.config/claude-code-dev-setup/oauth-token   # ONLY the token, one line (replace any old one)
 ```
+Then clear the terminal's scrollback (⌘K): the token is shown there. The script never reads the
+token itself, so there is no prompt that can hang.
+To switch the VM to **another Anthropic account**, sign the browser into that account on claude.ai,
+re-run `./04-vm-auth.sh`, replace the token in the file, then restart your `ccvm` sessions and check
+`/status`.
+
 `ccvm` reads that file and injects the token into each VM session, so it **stays on the host and is
 never written into the VM image or under `~/Projects`** — it can't be committed. Rotate by re-running
 `claude setup-token`; revoke at the [Claude Console](https://console.anthropic.com).

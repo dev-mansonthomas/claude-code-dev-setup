@@ -25,7 +25,7 @@ It (idempotently):
 First time only, **authenticate the VM** — Claude in the VM has no browser, so use a long-lived
 token generated on the host (needs a Claude Pro/Max/Team/Enterprise subscription):
 ```bash
-./04-vm-auth.sh    # runs `claude setup-token`, then stores the token host-side (chmod 600)
+./04-vm-auth.sh    # runs `claude setup-token`; you put the token in the host-side file it prepared (chmod 600)
 ```
 `ccvm` injects it into every VM session — the token never lands in the VM image or under `~/Projects`,
 so it can't be committed. Rotate by re-running `claude setup-token`; revoke at the Claude Console.
