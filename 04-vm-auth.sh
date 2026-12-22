@@ -6,14 +6,14 @@
 # is never written into the VM image or under ~/Projects, so it can't be committed.
 #   Rotate: re-run this script.    Revoke: https://console.anthropic.com
 #
-# Reading the token: paste it and press Enter (input hidden). On macOS you can also just copy it
-# (select + Cmd+C) and press Enter: if nothing valid was pasted, it is read from the clipboard,
-# which is then cleared. Either way it is never shown and never lands in shell history.
+# Reading the token — macOS: just COPY it (select + Cmd+C). The script watches the clipboard and
+# picks up the new token by itself (no paste, no Enter, no keyboard input at all), then clears the
+# clipboard. A token already in the clipboard before the run is ignored. Elsewhere (no pbpaste):
+# paste it and press Enter (input hidden). The token is never shown and never in shell history.
 #
-# Why the terminal reset: `claude setup-token` is a full-screen TUI. It can exit leaving the
-# terminal in raw mode (Enter sends \r, which `read` never treats as end of line, so the prompt
-# seems to hang) and with bracketed paste on (a paste arrives wrapped in ESC[200~ … ESC[201~).
-# The script saves the terminal settings before it and restores them after.
+# Why no keyboard input on macOS: `claude setup-token` is a full-screen TUI that can exit leaving
+# the terminal in raw mode (Enter sends \r, which `read` never treats as end of line, so a prompt
+# hangs). The script still resets the terminal (`stty sane`) afterwards, but never depends on it.
 #
 # Environment variables:
 #   CC_TOKEN_FILE   where to store the token. Default ~/.config/claude-code-dev-setup/oauth-token.
@@ -29,8 +29,13 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then set -e; fi
 
 is_tty() { [[ -t 0 && -t 1 ]]; }
 
-# Undo what a TUI may leave behind: bracketed paste, kitty keyboard protocol, modifyOtherKeys.
-reset_term_modes() { printf '\033[?2004l\033[<u\033[>4m' > /dev/tty 2>/dev/null || true; }
+# Put the tty back in cooked mode after the TUI. SIGTTOU is ignored around it so the call can't
+# stop the script if the TUI left another process group in the foreground.
+restore_tty() { trap '' TTOU; stty sane 2>/dev/null || true; trap - TTOU; }
+
+# Clipboard polling knobs (tries x seconds = 5 min); tests shrink them.
+_POLL_TRIES=300
+_POLL_SLEEP=1
 
 # normalize_token <raw> — print the single sk-ant-… token found in <raw>, or fail (prints nothing).
 # Tolerates bracketed-paste markers, control bytes, line wraps and a whole copied line around it.
@@ -89,41 +94,55 @@ save_token() {
 }
 
 # Clipboard seams (macOS pbpaste/pbcopy); tests replace them so the real clipboard is never touched.
-clip_get()   { if has pbpaste; then pbpaste 2>/dev/null || true; fi; }
-clip_clear() { if has pbcopy; then printf '' | pbcopy 2>/dev/null || true; fi; }
+clip_available() { has pbpaste && has pbcopy; }
+clip_get()       { pbpaste 2>/dev/null || true; }
+clip_clear()     { printf '' | pbcopy 2>/dev/null || true; }
+
+# wait_for_clipboard_token <old> — print the first valid token in the clipboard that differs from
+# <old> (the token it held before the run, or empty). Fails after _POLL_TRIES x _POLL_SLEEP seconds.
+wait_for_clipboard_token() {
+  local old="$1" i=0 t
+  while [[ "$i" -lt "$_POLL_TRIES" ]]; do
+    if t="$(normalize_token "$(clip_get)")" && [[ "$t" != "$old" ]]; then printf '%s' "$t"; return 0; fi
+    sleep "$_POLL_SLEEP"; i=$((i + 1))
+  done
+  return 1
+}
 
 main() {
-  local token_file typed tok saved=""
+  local token_file tok old="" rc=0
   token_file="${CC_TOKEN_FILE:-$HOME/.config/claude-code-dev-setup/oauth-token}"
 
   step "Authenticate the VM (host-side OAuth token)"
   has claude || die "Claude Code CLI not found on the host. Run ./01-setup.sh first (or open a new shell)."
-  is_tty || die "Needs a terminal (it opens a browser and reads the token you copy)."
+  is_tty || die "Needs a terminal (it opens a browser for the login)."
   check_token_path "$token_file" \
     || die "Refusing to store the token in $token_file: ~/Projects is mounted into the VM. Pick a path outside it (CC_TOKEN_FILE)."
 
-  info "'claude setup-token' will open a browser. Approve it; it then prints an sk-ant-oat01-… token."
+  if clip_available; then
+    old="$(normalize_token "$(clip_get)" || true)"   # a token copied before this run is not "the new one"
+    info "'claude setup-token' will open a browser. Approve it; it then prints an sk-ant-oat01-… token."
+    info "Then just COPY the token (select it, Cmd+C): it is picked up from the clipboard — no paste, no Enter."
+  else
+    info "'claude setup-token' will open a browser. Approve it; it then prints an sk-ant-oat01-… token (copy it)."
+  fi
   log ""
-  saved="$(stty -g 2>/dev/null || true)"
-  claude setup-token || { [[ -z "$saved" ]] || stty "$saved" 2>/dev/null; die "claude setup-token failed (needs a Claude Pro/Max/Team/Enterprise subscription)."; }
-  if [[ -n "$saved" ]]; then stty "$saved" 2>/dev/null || stty sane 2>/dev/null || true; fi
-  reset_term_modes
+  if claude setup-token; then rc=0; else rc=$?; fi
+  restore_tty
   log ""
+  [[ "$rc" == 0 ]] || die "claude setup-token failed (needs a Claude Pro/Max/Team/Enterprise subscription)."
 
-  if has pbpaste; then
-    printf 'Paste the token (or just copy it: select + Cmd+C), then press Enter (input hidden): '
+  if clip_available; then
+    info "Waiting for the token in the clipboard: select it and press Cmd+C (up to $((_POLL_TRIES * _POLL_SLEEP / 60)) min; Ctrl+C cancels)..."
+    tok="$(wait_for_clipboard_token "$old")" \
+      || die "No new token appeared in the clipboard. Nothing saved — re-run ./04-vm-auth.sh."
+    clip_clear   # don't leave the token in the clipboard
+    info "Token picked up from the clipboard (clipboard now cleared)."
   else
     printf 'Paste the token, then press Enter (input hidden): '
-  fi
-  typed="$(read_token)"
-  printf '\n'
-  if tok="$(normalize_token "$typed")"; then
-    :
-  elif tok="$(normalize_token "$(clip_get)")"; then
-    clip_clear   # don't leave the token in the clipboard
-    info "Read the token from the clipboard (now cleared)."
-  else
-    die "No token found (expected one sk-ant-oat01-… string, pasted or in the clipboard). Nothing saved — re-run ./04-vm-auth.sh."
+    tok="$(normalize_token "$(read_token)")" \
+      || { printf '\n'; die "That is not a token (expected one sk-ant-oat01-… string). Nothing saved — re-run ./04-vm-auth.sh."; }
+    printf '\n'
   fi
   case "$tok" in
     sk-ant-oat01-*) ;;

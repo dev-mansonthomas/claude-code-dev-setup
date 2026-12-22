@@ -69,30 +69,56 @@ assert_eq "HOME not chmod'ed to 700"        "$(yn test "$(mode "$HOME")" != 700)
 assert_eq "no temp file left behind"        "$(find "$(dirname "$F")" -name '.oauth-token.*' | wc -l | tr -d ' ')" "0"
 
 # --- 6. end to end (claude, tty and clipboard stubbed) ---------------------------------------------
-CLIP=""; CLEARED=0
-clip_get()   { printf '%s' "$CLIP"; }
-clip_clear() { CLEARED=1; CLIP=""; }
+# The clipboard is a queue file: each clip_get returns the next line, then keeps returning the last.
+_POLL_TRIES=5; _POLL_SLEEP=0
+clipq() { printf '%s\n' "$@" > "$T/clipq"; echo 0 > "$T/clipn"; rm -f "$T/cleared"; }
+clip_get() {
+  local n; n="$(cat "$T/clipn")"; n=$((n + 1)); echo "$n" > "$T/clipn"
+  if [[ "$n" -gt "$(wc -l < "$T/clipq")" ]]; then n="$(wc -l < "$T/clipq")"; fi
+  sed -n "${n}p" "$T/clipq"
+}
+clip_clear() { touch "$T/cleared"; }
+clip_available() { return 0; }
 is_tty() { return 0; }
 claude() { echo "Your OAuth token (valid for 1 year): $TOK"; }
 export CC_TOKEN_FILE="$HOME/.config/e2e/oauth-token"
+
+# Mac flow: old token in the clipboard before the run, junk, then the new token appears.
+OLD="sk-ant-oat01-OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLD"
+clipq "$OLD" "$OLD" "some text" "$TOK"
+OUT="$( (main </dev/null) 2>&1)"; RC=$?
+assert_eq "mac -> exit 0"                   "$RC" "0"
+assert_eq "mac -> new token saved"          "$(cat "$CC_TOKEN_FILE")" "$TOK"
+assert_eq "mac -> old token ignored"        "$(yn grep -qF OLDOLD "$CC_TOKEN_FILE")" "no"
+assert_eq "mac -> clipboard cleared"        "$(yn test -e "$T/cleared")" "yes"
+assert_eq "mac -> no keyboard prompt"       "$(yn grep -q 'press Enter' <<<"$OUT")" "no"
+assert_eq "mac -> token never echoed"       "$(yn grep -qF -- "${TOK:20}" <<<"$(printf '%s' "$OUT" | grep -v 'Your OAuth token')")" "no"
+
+# Mac flow: the token never shows up -> gives up, saves nothing, leaves the clipboard alone.
+rm -f "$CC_TOKEN_FILE"; clipq "$OLD"
+(main </dev/null) >/dev/null 2>&1; RC=$?
+assert_eq "mac timeout -> exit 1"           "$RC" "1"
+assert_eq "mac timeout -> nothing saved"    "$(yn test -e "$CC_TOKEN_FILE")" "no"
+assert_eq "mac timeout -> clipboard kept"   "$(yn test -e "$T/cleared")" "no"
+
+# No clipboard (Linux host): hidden paste + Enter.
+clip_available() { return 1; }
 OUT="$( (printf '%s%s%s\n' "${ESC}[200~" "$TOK" "${ESC}[201~" | main) 2>&1)"; RC=$?
-assert_eq "e2e -> exit 0"                   "$RC" "0"
-assert_eq "e2e -> clean token saved"        "$(cat "$CC_TOKEN_FILE")" "$TOK"
-assert_eq "e2e -> token never echoed"       "$(yn grep -qF -- "${TOK:20}" <<<"$(printf '%s' "$OUT" | grep -v 'Your OAuth token')")" "no"
-assert_eq "e2e -> says press Enter"         "$(yn grep -q 'Enter' <<<"$OUT")" "yes"
+assert_eq "paste -> exit 0"                 "$RC" "0"
+assert_eq "paste -> clean token saved"      "$(cat "$CC_TOKEN_FILE")" "$TOK"
+assert_eq "paste -> says press Enter"       "$(yn grep -q 'press Enter' <<<"$OUT")" "yes"
 rm -f "$CC_TOKEN_FILE"
-CLIP="$TOK"
-printf '\n' > "$T/enter"; main < "$T/enter" > "$T/out" 2>&1; RC=$?
-assert_eq "e2e clipboard -> exit 0"         "$RC" "0"
-assert_eq "e2e clipboard -> token saved"    "$(cat "$CC_TOKEN_FILE")" "$TOK"
-assert_eq "e2e clipboard -> cleared"        "$CLEARED" "1"
-rm -f "$CC_TOKEN_FILE"; CLIP="something else"; CLEARED=0
 (printf 'not a token\n' | main) >/dev/null 2>&1; RC=$?
-assert_eq "e2e junk -> exit 1"              "$RC" "1"
-assert_eq "e2e junk -> nothing saved"       "$(yn test -e "$CC_TOKEN_FILE")" "no"
-assert_eq "e2e junk -> clipboard kept"      "$CLEARED" "0"
+assert_eq "paste junk -> exit 1"            "$RC" "1"
+assert_eq "paste junk -> nothing saved"     "$(yn test -e "$CC_TOKEN_FILE")" "no"
+
+# setup-token failing, or no terminal -> exit 1, nothing saved.
+claude() { return 3; }
+(main </dev/null) >/dev/null 2>&1; RC=$?
+assert_eq "setup-token fails -> exit 1"     "$RC" "1"
 is_tty() { return 1; }
 (main </dev/null) >/dev/null 2>&1; RC=$?
 assert_eq "no terminal -> exit 1"           "$RC" "1"
+assert_eq "never saved on failures"         "$(yn test -e "$CC_TOKEN_FILE")" "no"
 
 suite_summary "04-vm-auth"
