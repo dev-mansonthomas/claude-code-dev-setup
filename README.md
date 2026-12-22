@@ -229,6 +229,12 @@ Claude in the VM has no browser, so authenticate it with a long-lived token gene
 ```bash
 ./04-vm-auth.sh           # runs `claude setup-token`, then stores the token host-side (chmod 600)
 ```
+When the token is printed, **paste it and press Enter** — or just copy it (select + ⌘C) and press
+Enter: the script reads it from the clipboard, then clears the clipboard. Input is hidden; the script
+confirms with `Token received: sk-ant-oat01-… (N characters)`. Anything that isn't one valid token is
+refused and nothing is saved. Afterwards clear the terminal's scrollback (⌘K): the token is shown there.
+To switch the VM to **another Anthropic account**, sign the browser into that account on claude.ai and
+re-run `./04-vm-auth.sh`, then restart your `ccvm` sessions and check `/status`.
 Under the hood that is just:
 ```bash
 claude setup-token        # on the HOST: opens a browser, then prints an sk-ant-oat01-… token (copy it)
