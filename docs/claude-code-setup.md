@@ -93,8 +93,8 @@ cd ~/Projects/claude-code-dev-setup
   add them with `--with-extras`.
 - **`03-vm-up.sh`** (VM): starts Colima and installs the whole dev toolchain
   *inside* the VM (see §4.6), plus the skills/MCP/plugins and monitoring.
-- **`04-vm-auth.sh`**: opens a browser on the host for `claude setup-token`, stores
-  the long-lived token host-side (chmod 600); `ccvm` injects it per-session — it's
+- **`04-vm-auth.sh`**: prepares the host-side token file (chmod 600) and opens a browser
+  on the host for `claude setup-token`; you put the printed token in that file (`vi`); `ccvm` injects it per-session — it's
   never written into the VM or under `~/Projects`, so it can't be committed.
 
 **Multi-line prompts in `ccvm`** (one-time host terminal tweak — `ccvm` runs Claude
