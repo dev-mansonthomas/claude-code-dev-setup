@@ -13,6 +13,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/scripts/lib.sh"
 # shellcheck source=scripts/vm-env.sh
 source "$HERE/scripts/vm-env.sh"
+kit_log_start vm-up "$@"   # screen + debug/logs/vm-up-<timestamp>.log; prints its path last
 
 usage() {
   cat <<EOF

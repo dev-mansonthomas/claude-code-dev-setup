@@ -44,8 +44,9 @@ TODO
   `provider "google" { default_labels = { owner = var.owner } }`, AWS `default_tags` — don't
   label resource-by-resource.
 - **Shipping a branch (host-only).** Pushing/PR/merge happen on the host. When a branch is ready,
-  output the host command for the user, **naming the branch** (you know it; the default is the host's
-  current HEAD): **`git-pr-merge --branch <branch> "<conventional title>" "<body>"`** (push → PR
+  write the PR body to `debug/git/pr-body.md`, then output the host command for the user, **naming the
+  branch** (you know it; the default is the host's current HEAD):
+  **`git-pr-merge --branch <branch> "<conventional title>"`** — never inline the body (push → PR
   → wait CI → squash-merge → fast-forward the base branch (usually main) → prune), then **`Read debug/git/git-pr-merge.json`**
   to confirm. GitHub/remote state on demand: **`git-check`** → `debug/git/git-check.json`. (Mechanism:
   global `~/.claude/CLAUDE.md` → *Isolated VM*.)

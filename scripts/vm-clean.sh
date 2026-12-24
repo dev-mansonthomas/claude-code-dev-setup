@@ -15,6 +15,9 @@
 #   --docker       also `docker system prune -f` (frees /mnt/lima-colima, not root)
 #   --scratch-all  purge ALL Claude scratchpad dirs, not just those idle >60 min
 set -uo pipefail
+# lib.sh: kit_log_start (screen + debug/logs/vm-clean-<timestamp>.log). Resolve the PATH symlink first.
+# shellcheck source=lib.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 
 # Paths are overridable for the test suite (tests/test-vm-clean.sh); defaults are the VM's.
 CLAUDE_VERSIONS_DIR="${CLAUDE_VERSIONS_DIR:-$HOME/.local/share/claude/versions}"
@@ -41,7 +44,7 @@ prune_claude_versions() {
   [ -n "$keep" ] || { echo "claude versions: none resolved as current — skipped (safety)"; return 0; }
   for v in "$CLAUDE_VERSIONS_DIR"/*; do
     [ -e "$v" ] || continue
-    printf '%s\n' "$keep" | grep -qxF -- "$(readlink -f "$v")" && continue   # exact, resolved match
+    grep -qxF -- "$(readlink -f "$v")" <<<"$keep" && continue   # exact, resolved match
     rm -f -- "$v" && echo "removed claude $(basename "$v")"
   done
 }
@@ -68,8 +71,8 @@ prune_playwright() {
   for d in "$PW_CACHE_DIR"/*-[0-9]*; do
     [ -d "$d" ] || continue
     base="$(basename "$d")"
-    printf '%s\n' "$wanted" | grep -qxF "$base" && continue
-    printf '%s\n' "$wanted" | grep -q "^${base%-*}-[0-9]*\$" || continue
+    grep -qxF -- "$base" <<<"$wanted" && continue
+    grep -q "^${base%-*}-[0-9]*\$" <<<"$wanted" || continue
     rm -rf -- "$d" && echo "removed playwright $base"
   done
 }
@@ -82,6 +85,7 @@ prune_chromium_profiles() {
 
 main() {
   local DOCKER=0 SCRATCH_ALL=0 a before after
+  kit_log_start vm-clean "$@"
   for a in "$@"; do
     case "$a" in
       --docker)      DOCKER=1 ;;

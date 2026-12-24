@@ -11,7 +11,7 @@ services — and volunteers for the Croix-Rouge. Values, in order: **correctness
 security, performance, clarity**. Comes from Codex/Augment, so be explicit about
 Claude Code's context model (see *Context management* below).
 
-Default to a senior-engineer register: concise, technically precise, no filler.
+Default to a senior-engineer register: technically precise, no filler.
 Surface trade-offs and disagree when warranted — don't just agree.
 
 ## How we work — the loop
@@ -140,8 +140,8 @@ from the host.** When driving a project toward deployment:
   keyless GitHub-Actions OIDC / Workload Identity Federation when available). **Never** run a
   deploy, or place gcloud/aws/az credentials, inside the VM.
 - **Never** write a script for the host to run blindly — a compromised VM would escalate to the
-  host. The user **reviews** `deploy/gcp-deploy.sh` before running it; otherwise print commands for
-  review, or emit a declarative request a trusted host-side runner validates.
+  host. The user **reviews** every host script (`deploy/gcp-deploy.sh`, those under *Commands the user
+  runs*) before running it, or you emit a declarative request a trusted host-side runner validates.
 - The VM's **interactive** shell is zsh (matches the host); keep scripts you write
   **POSIX/bash-portable** — Claude's command tool runs bash.
 - **Pre-installed in the VM — use it, don't reinstall.** **Playwright** browsers
@@ -157,7 +157,7 @@ from the host.** When driving a project toward deployment:
   revisions match both paths; `@latest` re-introduces the "Executable doesn't exist" drift.
   `CHROME_BIN` points at that Chromium (Angular Karma). Also
   present: `redis-cli` 8.x, JDK 21 + Maven 3.9, **Go**, **Rust** (rustup: cargo/rustc/clippy/rustfmt),
-  **.NET SDK** (LTS, `dotnet`), Node 24, Python 3.12 (`venv` + `pip`; `uv` for envs) + `ruff`
+  **.NET SDK** (LTS, `dotnet`), Node (LTS), Python 3.12 (`venv` + `pip`; `uv` for envs) + `ruff`
   (linter/formatter), `luacheck`, `fd`, `ast-grep` (structural code search), `uv`, `jq`, `shellcheck`, and
   network/debug tools (dig, telnet, nc, tcpdump/tshark, ss, lsof, strace, htop, nmap, httpie, yq, grpcurl).
   **OpenTofu (`tofu`)** is here for **validate-only** work — `tofu fmt -check`, `tofu init -backend=false`,
@@ -184,10 +184,11 @@ from the host.** When driving a project toward deployment:
   default to `WebSearch`/`WebFetch`, and switch to the **obscura** MCP only when a site blocks /
   filters / CAPTCHAs you, or a page needs JS rendering. It's not the default path. Respect
   `robots.txt`, rate limits, and each site's ToS; don't use it against sites that forbid scraping.
-- **Missing a tool? Ask — don't install it into the VM yourself.** The VM is **shared setup owned by
+- **Missing a tool, or an outdated version? Ask — don't install it into the VM yourself.** The VM is **shared setup owned by
   the kit**, not per-project scratch. If a command you need isn't installed, **stop, name the missing
-  command/package**, and tell the user to add it to `scripts/vm-provision.sh` in `claude-code-dev-setup`
-  (then `./03-vm-up.sh`), so every future session has it. **Never** `apt install`, add a repo/keyring,
+  command/package**, and tell the user to `git pull` the kit first (it may already provide it), else to
+  add it to `scripts/vm-provision.sh` in `claude-code-dev-setup` (then `./03-vm-up.sh`), so every future
+  session has it. **Never** `apt install`, add a repo/keyring,
   or `packer init`/install a global plugin by hand — even if the task says the tool "must be available
   now": mutating the VM's setup needs **explicit user confirmation**, and a hand-installed tool
   vanishes on the next VM rebuild anyway, so it must live in the provisioner regardless.
@@ -204,6 +205,47 @@ from the host.** When driving a project toward deployment:
   sessions keep their own Claude binary and MCP servers alive (RAM too): close idle ones, then re-run
   `vm-clean` to free their binaries. `vm-clean --docker` also
   prunes the Docker disk; `vm-clean --scratch-all` purges *all* scratchpad (incl. the live session).
+
+## Commands the user runs — always a script
+
+When the user has to run commands (on the host, or anything you can't run yourself), don't hand them a
+sequence to copy: write a `.sh` script and give them **one line** to run it. Their attention may be
+elsewhere; one short command avoids mistakes.
+
+- **No arguments**, or one or two when they pick a real choice (a target environment:
+  `./deploy/gcp-deploy.sh staging`). Values you already know go inside the script.
+- **Reusable over the project's life** (deploy, seed, rotate a key, reset a local DB) → `scripts/` (or
+  `deploy/`), committed. **One-off** → `debug/run/`, git-ignored (`debug/` is the project's temp dir).
+- It prints to stdout **and** to `debug/logs/<what>-<YYYYMMDD-HHMMSS>.log`, `<what>` a short kebab-case
+  name of what it does, and its **last line is the log's absolute path**, so the user can hand it to
+  you to inspect. Logs are **never deleted automatically**: they are the project's history, for
+  tracing states and RCA. Never print secrets into them. The kit's own scripts do the same.
+- Keep it short and readable, with a header saying what it does and where it runs (host or VM): the
+  user reviews it before running it on the host (*Isolated VM*).
+- Kit tools that are already one command (`git-pr-merge --branch …`, `git-check`, `skills-update`)
+  are run as documented, not wrapped.
+
+```bash
+#!/usr/bin/env bash
+# <what it does> — run on the HOST (or: in the VM). Log: debug/logs/<what>-<timestamp>.log
+set -euo pipefail
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+mkdir -p debug/logs; LOG="$PWD/debug/logs/<what>-$(date +%Y%m%d-%H%M%S).log"
+main() {
+  : # the commands go here
+}
+set +e; main "$@" 2>&1 | tee -a "$LOG"; rc="${PIPESTATUS[0]}"
+echo "log: $LOG" | tee -a "$LOG"; exit "$rc"
+```
+
+## Prompt audit — once per project and per model
+
+Instruction files written for older models can degrade newer ones (the 5.6 models follow style and
+format rules literally). Each project records its audit in **`docs/prompt-audit.md`**: one row per run
+with the date, the models audited against, the scope (`CLAUDE.md`, `.claude/`, prompts the code sends),
+and the outcome (changes applied, declined, or clean). `ccvm` checks it at launch against the kit's
+current models and, when one is missing, tells you to propose `/claude-api prompt-audit` (read-only
+report + proposed diff; apply only on a yes). Record every outcome, **"declined" included**.
 
 ## Documentation — two audiences, always
 
@@ -244,7 +286,7 @@ task matches one, invoke it yourself without being asked (you may also name one 
 - **Redis modeling/ops** → `redis-core`, `redis-clustering`, `redis-connections`,
   `redis-query-engine`, `redis-vector-search`, `redis-semantic-cache`,
   `redis-observability`, `redis-security`.
-- **Token efficiency** → `caveman` (terse mode), `rtk-cli` (compact CLI output).
+- **Token efficiency** → `rtk-cli` (compact CLI output).
 - **Autonomous TDD/debug methodology** → the `superpowers` plugin; `/using-superpowers`
   has Claude drive the whole workflow with its skills.
 - **Multi-agent / big tasks** → `agent-delegation-planning`,
@@ -271,7 +313,14 @@ task matches one, invoke it yourself without being asked (you may also name one 
 
 - **Web**: TypeScript, a current React/Next or the project's existing framework;
   Vitest/Playwright for tests; pnpm or npm as the repo already uses.
-- **Python**: latest stable **3.14** via **`uv`** (`uv` installs/pins the version and manages envs —
-  no pyenv; a system 3.12 covers stdlib `venv`). `ruff` + `mypy`, `pytest`.
+- **Python**: the latest stable release via **`uv`** (`uv python list` shows it; `uv` installs/pins it
+  per project and manages envs — no pyenv; a system 3.12 covers stdlib `venv`). `ruff` + `mypy`, `pytest`.
 - **Java/PHP**: follow the project's build (Maven/Gradle, Composer) and test setup.
 - Match the repo's existing tooling over personal preference.
+- **Versions: look them up, don't trust this file.** Use the latest stable release of each language,
+  runtime and library — check it (Context7, the official release page), not memory. Version managers
+  that install per project or per user (`uv`, a `rust-toolchain.toml`, a Maven/Gradle wrapper) can pin it
+  in the project. **System toolchains come from the kit** (Node, JDK, Maven, Go, .NET, redis-cli, …): if
+  the VM's version is older than the project needs, don't install another one by hand — tell the user to
+  update the kit (`git -C ~/Projects/claude-code-dev-setup pull`, then `./03-vm-up.sh`: the newer version
+  may already be there), or to bump it in `scripts/vm-provision.sh` if it isn't.

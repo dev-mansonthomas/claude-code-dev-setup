@@ -74,7 +74,7 @@ SYNC=""; SYNC_OLD=""; SYNC_NEW=""
 usage() { sed -n '2,/^set -/{/^set -/!p;}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 # --- seams (tests redefine these) --------------------------------------------------------------
-is_tty() { [[ -t 0 && -t 1 ]]; }
+is_tty() { [[ -t 0 && ( -t 1 || -n "${KIT_STDOUT_TTY:-}" ) ]]; }   # KIT_STDOUT_TTY: see kit_log_start
 confirm_apply() {   # confirm_apply <name> — explicit "yes" required; anything else keeps the old copy
   local ans
   printf '   Apply this update to %s? [y/N] ' "$1"
@@ -411,6 +411,7 @@ parse_args() {
 
 main() {
   parse_args "$@"
+  kit_log_start "skills-$MODE" "$@"   # screen + debug/logs/skills-<mode>-<timestamp>.log; path printed last
   step "Agent Skills (global -> ~/.claude/skills)"
   if ! has git; then warn "git not found — skipping skills."; exit 0; fi
 

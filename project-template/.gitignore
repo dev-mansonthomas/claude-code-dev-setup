@@ -47,3 +47,6 @@ Thumbs.db
 .claude/settings.local.json
 # Worktrees created by `claude --worktree`
 .claude/worktrees/
+
+# --- Project temp dir: one-off scripts (debug/run/), logs (debug/logs/), host-tool reports (debug/git/) ---
+debug/

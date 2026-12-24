@@ -61,7 +61,11 @@ WHAT A SESSION DOES
   3. Moves your Claude Code OAuth token into the VM over stdin, never on a command line, into a
      tmpfs file readable only by you; the session loads it and deletes the file before Claude
      starts. No token -> Claude asks you to log in inside the VM.
-  4. Starts `claude --permission-mode auto [claude-args...] --model 'opusplan[1m]' --effort high`
+  4. Checks the project's prompt audit (docs/prompt-audit.md): if it names none of the current
+     models (PROMPT_AUDIT_MODELS in the kit's scripts/versions.env), prints a notice and tells
+     Claude (--append-system-prompt) to propose `/claude-api prompt-audit` once, after your first
+     request, and to record the outcome there, "declined" included.
+  5. Starts `claude --permission-mode auto [claude-args...] --model 'opusplan[1m]' --effort high`
      in the project, inside the VM.
 
 MODEL AND EFFORT
@@ -104,6 +108,9 @@ ENVIRONMENT VARIABLES
   CCVM_EFFORT              default: high       (empty: no --effort, the model's default applies)
       Consequences: the effort level of every ccvm session. Higher effort thinks longer: better on
       hard tasks, slower and uses more of your quota.
+  CCVM_PROMPT_AUDIT        default: on         (0: no check, no notice)
+      Consequences: when docs/prompt-audit.md lacks a current model, Claude proposes the audit in
+      the session (a read-only report + proposed diff; nothing changes without your yes).
   CLAUDE_CODE_OAUTH_TOKEN  default: unset
       Consequences: the token to inject for this session, taking precedence over CC_TOKEN_FILE.
       Prefer the file: a variable set inline lands in your shell history.
@@ -213,5 +220,28 @@ case "$effort" in
 esac
 if [[ -n "$model" ]]; then flags="$flags --model '$model'"; fi
 if [[ -n "$effort" ]]; then flags="$flags --effort $effort"; fi
+# Prompt audit: is there a run in docs/prompt-audit.md for every current model? If not, tell Claude to
+# propose one. The model list comes from the kit's scripts/versions.env (resolve the PATH symlink).
+if on "${CCVM_PROMPT_AUDIT-1}"; then
+  src="${BASH_SOURCE[0]}"
+  while [ -L "$src" ]; do
+    d="$(cd -P "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$d/$src" ;; esac
+  done
+  kit="$(cd -P "$(dirname "$src")" && pwd)"
+  models="claude-opus-5-6 claude-sonnet-5-6"
+  if [ -r "$kit/scripts/versions.env" ]; then
+    # shellcheck source=scripts/versions.env
+    models="$(. "$kit/scripts/versions.env"; printf '%s' "${PROMPT_AUDIT_MODELS:-$models}")"
+  fi
+  case "$models" in *[!a-z0-9.\ -]*) models="" ;; esac   # only plain IDs reach the remote command
+  missing=""
+  for m in $models; do grep -qF -- "$m" "$abs/docs/prompt-audit.md" 2>/dev/null || missing="$missing $m"; done
+  if [ -n "$missing" ]; then
+    echo "ℹ prompt audit: docs/prompt-audit.md has no run for$missing — Claude will propose /claude-api prompt-audit (CCVM_PROMPT_AUDIT=0 skips this)" >&2
+    note="Notice from ccvm (the kit): this project has no prompt audit recorded in docs/prompt-audit.md for$missing. After you answer the first user message, propose once to run /claude-api prompt-audit on this project (a read-only report and a proposed diff; apply changes only if the user says yes). Then add a row to docs/prompt-audit.md, creating it if needed, with the date, the models, the scope and the outcome, declined included, so later sessions do not ask again."
+    flags="$flags --append-system-prompt '$note'"
+  fi
+fi
 inject_token
 exec colima ssh -- bash -lc "$(tok_prelude)cd '$abs' && exec claude$flags"

@@ -32,7 +32,7 @@ claude -p "…"     # headless (scripts/CI)
 ## Ship from the host (after the VM commits)
 | Goal | Command |
 |---|---|
-| Push branch → PR → CI → squash-merge → sync `main` → prune | `git-pr-merge "<title>" "<body>"` |
+| Push branch → PR → CI → squash-merge → sync `main` → prune | `git-pr-merge --branch <branch> "<title>"` (body: `debug/git/pr-body.md`) |
 | Read-only GitHub/remote state (open/merged PRs, stale branches, `main` log) | `git-check` |
 
 > Both write JSON to `debug/git/<tool>.json` (git-ignored) — the VM Claude reads it to confirm/inspect. CI red ⇒ no merge. Assumes `/ship-check` already passed.
@@ -64,7 +64,7 @@ claude -p "…"     # headless (scripts/CI)
 | Query project's Redis | per-project Redis MCP (`.mcp.json`) |
 | Blocked/filtered web research | **obscura** MCP (VM-only stealth browser) — *fallback* after WebSearch/WebFetch |
 | TDD / planning / debug methodology | **superpowers** plugin (`/using-superpowers`) |
-| Terse output / compact CLI | `caveman`, `rtk-cli` |
+| Compact CLI output | `rtk-cli` |
 
 ## Security & git (non-negotiable)
 - Secrets → env vars + `.gitignore`; the secret-guard hook blocks leaky commits.

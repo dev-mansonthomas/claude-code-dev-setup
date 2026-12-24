@@ -5,6 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$HERE/scripts/lib.sh"
+kit_log_start doctor "$@"   # screen + debug/logs/doctor-<timestamp>.log; prints its path last
 
 pass=0; fail=0; warns=0
 check() { # check "label" <cmd...>  -> ✓/✗ by exit status

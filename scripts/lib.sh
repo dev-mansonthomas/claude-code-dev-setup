@@ -12,9 +12,10 @@ export HOMEBREW_NO_ENV_HINTS="${HOMEBREW_NO_ENV_HINTS:-1}"
 export HOMEBREW_NO_AUTO_UPDATE="${HOMEBREW_NO_AUTO_UPDATE:-1}"
 
 # ---------------------------------------------------------------------------
-# Colours (disabled when not a TTY or when NO_COLOR is set)
+# Colours (disabled when not a TTY or when NO_COLOR is set). KIT_STDOUT_TTY carries "stdout was a
+# terminal" into a script that kit_log_start re-runs with its output piped through tee.
 # ---------------------------------------------------------------------------
-if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+if [[ ( -t 1 || -n "${KIT_STDOUT_TTY:-}" ) && -z "${NO_COLOR:-}" ]]; then
   C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'
   C_RED=$'\033[31m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
   C_BLUE=$'\033[34m'; C_CYAN=$'\033[36m'
@@ -25,6 +26,33 @@ fi
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
+KIT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# kit_log_start <name> "$@" — call near the top of an entry script, after sourcing this file. It runs
+# the script again with stdout+stderr shown on screen AND appended to
+#   $KIT_ROOT/debug/logs/<name>-<YYYYMMDD-HHMMSS>.log   (git-ignored; never deleted automatically)
+# then prints that log's absolute path last and exits with the script's own exit code. Stdin stays
+# the terminal, so prompts work. No-op with -h/--help, inside an already-logged run (a kit script
+# calling another), or with KIT_LOG set to anything (tests set KIT_LOG=off). KIT_LOG_DIR overrides
+# the directory (tests). Not for scripts that
+# end in a full-screen program (ccvm, 04-vm-auth.sh, 05-new-project.sh's launch): a TUI can't run
+# with its output piped.
+kit_log_start() {
+  local name="$1" a rc dir="${KIT_LOG_DIR:-$KIT_ROOT/debug/logs}"
+  shift
+  [[ -z "${KIT_LOG:-}" ]] || return 0
+  for a in "$@"; do case "$a" in -h|--help) return 0 ;; esac; done
+  mkdir -p "$dir" 2>/dev/null || return 0
+  KIT_LOG="$(cd "$dir" && pwd)/$name-$(date +%Y%m%d-%H%M%S).log"
+  if [[ -t 1 ]]; then KIT_STDOUT_TTY=1; else KIT_STDOUT_TTY=""; fi
+  export KIT_LOG KIT_STDOUT_TTY
+  set +e
+  trap ':' INT TERM   # Ctrl+C stops the run (children keep default handlers); we still print the path
+  "${BASH:-bash}" "$0" "$@" 2>&1 | tee -a "$KIT_LOG"
+  rc="${PIPESTATUS[0]}"
+  printf '\nlog: %s\n' "$KIT_LOG" | tee -a "$KIT_LOG"
+  exit "$rc"
+}
 log()   { printf '%s\n' "$*"; }
 info()  { printf '%s•%s %s\n' "$C_BLUE" "$C_RESET" "$*"; }
 ok()    { printf '%s✓%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }

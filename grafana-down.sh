@@ -6,6 +6,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$HERE/scripts/lib.sh"
+kit_log_start grafana-down "$@"   # screen + debug/logs/grafana-down-<timestamp>.log; prints its path last
 
 step "Claude Code monitoring — stopping Grafana (in the Colima VM)"
 
