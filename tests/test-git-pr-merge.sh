@@ -47,14 +47,14 @@ gh_() {
   case "$1 ${2:-}" in
     "auth status") [ "${STUB_AUTHED:-1}" = 1 ] ;;
     "repo view")
-      if printf '%s' "$*" | grep -q nameWithOwner; then echo "${STUB_REPO:-owner/name}";
-      elif printf '%s' "$*" | grep -q defaultBranchRef; then echo "${STUB_DEFAULT_BRANCH:-main}"; fi ;;
+      if grep -q nameWithOwner <<<"$*"; then echo "${STUB_REPO:-owner/name}";
+      elif grep -q defaultBranchRef <<<"$*"; then echo "${STUB_DEFAULT_BRANCH:-main}"; fi ;;
     "pr view")
-      if printf '%s' "$*" | grep -q mergeCommit; then echo "${STUB_MERGE_SHA:-abc1234def}";
-      elif printf '%s' "$*" | grep -q mergeable; then
+      if grep -q mergeCommit <<<"$*"; then echo "${STUB_MERGE_SHA:-abc1234def}";
+      elif grep -q mergeable <<<"$*"; then
         printf '{"mergeable":"%s","mergeStateStatus":"%s"}\n' "${STUB_MERGEABLE:-UNKNOWN}" "${STUB_MERGE_STATE:-BLOCKED}";
-      elif printf '%s' "$*" | grep -q -- '-q .state'; then echo "${STUB_POSTMERGE_STATE:-OPEN}";
-      elif printf '%s' "$*" | grep -q -- '-q'; then echo "${STUB_PR_NUMBER:-14}";
+      elif grep -q -- '-q .state' <<<"$*"; then echo "${STUB_POSTMERGE_STATE:-OPEN}";
+      elif grep -q -- '-q' <<<"$*"; then echo "${STUB_PR_NUMBER:-14}";
       else
         if [ -z "${STUB_PR_VIEW_STATE:-}" ]; then return 1; fi
         printf '{"number":%s,"state":"%s","url":"%s"}\n' \

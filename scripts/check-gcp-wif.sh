@@ -56,7 +56,7 @@ have="$(gcloud --account="$ACCOUNT" --quiet projects test-iam-permissions "$PROJ
         --format='value(permissions)' </dev/null 2>/dev/null || true)"
 missing=()
 for p in "${req[@]}"; do
-  if printf '%s\n' "$have" | grep -qx "$p"; then
+  if grep -qx "$p" <<<"$have"; then
     ok "  have     $p"
   else
     warn "  MISSING  $p"
