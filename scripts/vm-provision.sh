@@ -31,6 +31,33 @@ if has apt-get; then
   # (esp. ones migrated from other agents) assume plain `python -m venv`.
   sudo apt-get install -y -qq git jq curl ca-certificates build-essential zsh shellcheck python3-venv python3-pip unzip >/dev/null 2>&1 || warn "apt install issues"
 fi
+# --- git >= 2.45 -------------------------------------------------------------------------------
+# Ubuntu 24.04 ships git 2.43; /claude-api prompt-audit reads history with git >= 2.45 options. The
+# Ubuntu Git Maintainers' PPA (ppa:git-core/ppa) tracks the current stable git. It is declared by hand
+# (the image has no add-apt-repository), and its signing key, fetched from the Ubuntu keyserver, must
+# match the pinned fingerprint before apt trusts it. Later runs upgrade git through the apt line above.
+GIT_MIN="2.45"
+GIT_PPA_FPR="F911AB184317630C59970973E363C90F8F1B6217"   # Launchpad PPA for Ubuntu Git Maintainers
+gitv="$(git --version 2>/dev/null | awk '{print $3}')"
+if has apt-get && [ "$(printf '%s\n' "$GIT_MIN" "${gitv:-0}" | sort -V | head -1)" != "$GIT_MIN" ]; then
+  say "upgrading git ${gitv:-?} -> current stable (ppa:git-core/ppa)…"
+  gcode="$(awk -F= '/^VERSION_CODENAME=/{print $2}' /etc/os-release 2>/dev/null)"
+  gkt="$(mktemp -d)"
+  if curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x${GIT_PPA_FPR}" -o "$gkt/key.asc" 2>/dev/null \
+     && [ "$(gpg --show-keys --with-colons "$gkt/key.asc" 2>/dev/null | awk -F: '/^fpr:/{print $10; exit}')" = "$GIT_PPA_FPR" ] \
+     && gpg --dearmor < "$gkt/key.asc" 2>/dev/null | sudo tee /usr/share/keyrings/git-core-ppa.gpg >/dev/null; then
+    printf 'Types: deb\nURIs: https://ppa.launchpadcontent.net/git-core/ppa/ubuntu\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/git-core-ppa.gpg\n' "${gcode:-noble}" \
+      | sudo tee /etc/apt/sources.list.d/git-core-ppa.sources >/dev/null
+    sudo apt-get update -qq >/dev/null 2>&1 || true
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null 2>&1 || true
+    gitv="$(git --version 2>/dev/null | awk '{print $3}')"
+    if [ "$(printf '%s\n' "$GIT_MIN" "${gitv:-0}" | sort -V | head -1)" = "$GIT_MIN" ]; then ok "git $gitv"
+    else warn "git is still ${gitv:-missing} after adding ppa:git-core/ppa (prompt-audit will skip git history)."; fi
+  else
+    warn "could not fetch or verify the git-core PPA key (offline, or fingerprint mismatch) — keeping git ${gitv:-?}."
+  fi
+  rm -rf "$gkt"
+fi
 # Make zsh the interactive login shell for this user (matches the host).
 if has zsh && [ "$(getent passwd "$(id -un)" | cut -d: -f7)" != "$(command -v zsh)" ]; then
   if sudo chsh -s "$(command -v zsh)" "$(id -un)" 2>/dev/null; then ok "zsh is the VM login shell"; else warn "could not chsh to zsh (cosmetic)."; fi
