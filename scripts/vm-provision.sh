@@ -12,7 +12,7 @@ if [ -f "${KIT}/scripts/versions.env" ]; then
   # shellcheck source=/dev/null
   . "${KIT}/scripts/versions.env"
 fi
-: "${PW_MCP_VERSION:=0.0.87}"  # fallback if versions.env is missing
+: "${PW_MCP_VERSION:=0.0.88}"  # fallback if versions.env is missing
 
 say(){  printf '\033[34m•\033[0m %s\n' "$*"; }
 ok(){   printf '\033[32m✓\033[0m %s\n' "$*"; }
@@ -107,6 +107,9 @@ fi
 # --- redis-cli 8.x (official Redis apt repo; Ubuntu ships only 7.0.x) ----------------------
 # Projects target Redis 8.x (Search/JSON/Functions) — keep the CLI current. CLI only; the SERVER
 # always runs in Docker per project. Skips if 8.x is already present.
+if has apt-get && grep -q ' 8\.' <<<"$(redis-cli --version 2>/dev/null)"; then
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade redis-tools >/dev/null 2>&1 || true
+fi
 if has apt-get && ! grep -q ' 8\.' <<<"$(redis-cli --version 2>/dev/null)"; then
   say "installing redis-cli 8.x (official Redis apt repo)…"
   codename="$(awk -F= '/^VERSION_CODENAME=/{print $2}' /etc/os-release 2>/dev/null)"
@@ -164,7 +167,7 @@ fi
 # --- delta (git-delta: syntax-highlighted diffs + side-by-side conflict review; nice for worktree
 # streams that rebase on main). Prebuilt GitHub binary (apt lags). Wire it into git as the pager
 # ONLY when no pager is set, so a deliberate user choice isn't clobbered.
-dver="0.23.0"
+dver="0.25.0"
 if ! has delta || [ "$(delta --version 2>/dev/null | awk '{print $2}')" != "$dver" ]; then
   case "$(uname -m)" in aarch64|arm64) darch="aarch64";; *) darch="x86_64";; esac
   say "installing delta ${dver} (${darch}-linux)…"
@@ -209,6 +212,8 @@ fi
 if ! has uv; then
   say "installing uv…"
   curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1 || warn "uv install issue"
+else
+  uv self update >/dev/null 2>&1 || true   # keep the standalone uv current (no-op when it is)
 fi
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 # ruff — the Python linter/formatter that the global CLAUDE.md defaults to (and settings.json already
@@ -217,6 +222,8 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 if has uv && ! has ruff; then
   say "installing ruff (Python linter/formatter, uv tool)…"
   uv tool install ruff >/dev/null 2>&1 || warn "ruff install failed (fallback: uvx ruff)."
+elif has uv; then
+  uv tool upgrade --all >/dev/null 2>&1 || true   # ruff, yamllint, yamale, claude-monitor, …
 fi
 
 # --- gitleaks (Linux binary; powers the secret-scan hooks) -----------------
@@ -242,13 +249,24 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 
 # --- Node.js (npx runtime for Context7/Playwright/sequential-thinking MCP + Node projects) --
-if ! has node; then
-  say "installing Node.js LTS…"
+# Tracks the CURRENT LTS: NodeSource repos are per major, so a new LTS major (e.g. 24 -> 26) re-runs
+# setup_lts.x to switch the repo; within a major, apt upgrades to its latest release.
+node_lts="$(curl -fsSL https://nodejs.org/dist/index.json 2>/dev/null | jq -r '[.[]|select(.lts!=false)][0].version // empty' 2>/dev/null)"
+node_cur="$(node -v 2>/dev/null || true)"
+if ! has node || { [ -n "$node_lts" ] && [ "${node_cur%%.*}" != "${node_lts%%.*}" ]; }; then
+  say "installing Node.js LTS${node_lts:+ ($node_lts)}${node_cur:+, replacing $node_cur}…"
   if curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash - >/dev/null 2>&1 \
-     && sudo apt-get install -y -qq nodejs >/dev/null 2>&1; then
+     && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null 2>&1; then
     ok "node $(node -v 2>/dev/null)"
   else
     warn "Node install failed — npx-based MCP servers and Node projects won't work."
+  fi
+elif [ -n "$node_lts" ] && [ "$node_cur" != "$node_lts" ]; then
+  say "upgrading Node.js $node_cur -> latest of ${node_lts%%.*}…"
+  if sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade nodejs >/dev/null 2>&1; then
+    ok "node $(node -v 2>/dev/null)"
+  else
+    warn "Node upgrade failed (keeping $node_cur)."
   fi
 fi
 
@@ -289,12 +307,31 @@ if has npx; then
   fi
 fi
 
-# --- JVM toolchain: OpenJDK 21 + Maven 3.9 (Spring / Jedis / Java projects) -----------------
-# Ubuntu ships OpenJDK 21 (= Java 21, parity with projects' Temurin-21 image) but only Maven 3.8.7,
-# so Maven 3.9.x comes from the Apache binary. JAVA_HOME is exported (login shells) for Maven/Gradle.
-if has apt-get && ! has java; then
-  say "installing OpenJDK 21…"
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-21-jdk >/dev/null 2>&1 || warn "openjdk-21-jdk install failed"
+# --- JVM toolchain: OpenJDK 25 (LTS) + Maven 3.9 (Spring / Jedis / Java projects) -----------
+# Ubuntu 24.04 ships OpenJDK 25 (noble-updates; = Java 25, parity with projects' eclipse-temurin:25
+# images) but only Maven 3.8.7, so Maven 3.9.x comes from the Apache binary. JAVA_HOME is exported
+# (login shells) for Maven/Gradle. A VM on another major (e.g. 21) is switched to 25: the old JDK
+# stays installed (set JAVA_HOME to it for a project that needs it), but java/javac point at 25.
+JDK_MAJOR=25
+jmaj="$(java -version 2>&1 | awk -F'"' '/version/{split($2,v,"."); print v[1]; exit}')"
+if has apt-get; then
+  if [ "$jmaj" != "$JDK_MAJOR" ]; then
+    say "installing OpenJDK ${JDK_MAJOR}${jmaj:+ (default was Java $jmaj)}…"
+    if sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "openjdk-${JDK_MAJOR}-jdk" >/dev/null 2>&1; then
+      jdir=""; for d in /usr/lib/jvm/java-"${JDK_MAJOR}"-openjdk-*; do [ -d "$d" ] && jdir="$d" && break; done
+      if [ -n "$jdir" ]; then
+        for t in java javac jar javadoc jshell keytool; do
+          [ -x "$jdir/bin/$t" ] && sudo update-alternatives --set "$t" "$jdir/bin/$t" >/dev/null 2>&1 || true
+        done
+      fi
+      jmaj="$(java -version 2>&1 | awk -F'"' '/version/{split($2,v,"."); print v[1]; exit}')"
+      if [ "$jmaj" = "$JDK_MAJOR" ]; then ok "java $jmaj (OpenJDK, default)"; else warn "OpenJDK ${JDK_MAJOR} installed but java is still ${jmaj:-missing}"; fi
+    else
+      warn "openjdk-${JDK_MAJOR}-jdk install failed"
+    fi
+  else
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade "openjdk-${JDK_MAJOR}-jdk" >/dev/null 2>&1 || true
+  fi
 fi
 if has java; then
   jh="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
@@ -326,7 +363,7 @@ fi
 # The VM runs the credential-free build-time checks — `tofu fmt -check`, `tofu init -backend=false`,
 # `tofu validate`. `tofu plan/apply` need cloud creds + backend state, so they stay on the HOST
 # (deploy side). Static binary from GitHub releases, like grpcurl/gitleaks.
-tofuver="1.13.11"
+tofuver="1.13.13"
 if ! has tofu || [ "$(tofu version 2>/dev/null | awk 'NR==1{print $2}')" != "v${tofuver}" ]; then
   say "installing OpenTofu (tofu — validate/fmt in the VM; plan/apply stay on the host)…"
   case "$(uname -m)" in aarch64|arm64) tofuarch="arm64";; *) tofuarch="amd64";; esac
@@ -366,9 +403,10 @@ fi
 # Client-side work is credential-free: `kubectl --dry-run=client`, `kubectl kustomize`, schema
 # checks. Talking to a live cluster needs a kubeconfig with creds, so `apply`/`get` against real
 # clusters stay on the HOST (deploy side). Official binary + vendor sha256, always the latest stable.
-if ! has kubectl; then
+kver="$(curl -fsSL https://dl.k8s.io/release/stable.txt 2>/dev/null | head -1)"
+kcur="$(kubectl version --client -o json 2>/dev/null | jq -r '.clientVersion.gitVersion // empty' 2>/dev/null || true)"
+if ! has kubectl || { [ -n "$kver" ] && [ "$kcur" != "$kver" ]; }; then
   case "$(uname -m)" in aarch64|arm64) karch="arm64";; *) karch="amd64";; esac
-  kver="$(curl -fsSL https://dl.k8s.io/release/stable.txt 2>/dev/null | head -1)"
   if [ -n "$kver" ]; then
     say "installing kubectl ($kver, ${karch})…"
     kt="$(mktemp -d)"
@@ -390,9 +428,10 @@ fi
 # Credential-free: `helm template`, `helm lint`, `helm dependency build`, `helm package`.
 # `helm install/upgrade` needs a cluster kubeconfig, so it stays on the HOST (deploy side).
 # Tarball from get.helm.sh + its published .sha256sum; version resolved from the GitHub API.
-if ! has helm; then
+hver="$(curl -fsSL https://api.github.com/repos/helm/helm/releases/latest 2>/dev/null | jq -r '.tag_name // empty')"
+hcur="$(helm version --template '{{.Version}}' 2>/dev/null || true)"
+if ! has helm || { [ -n "$hver" ] && [ "$hcur" != "$hver" ]; }; then
   case "$(uname -m)" in aarch64|arm64) harch="arm64";; *) harch="amd64";; esac
-  hver="$(curl -fsSL https://api.github.com/repos/helm/helm/releases/latest 2>/dev/null | jq -r '.tag_name // empty')"
   if [ -n "$hver" ]; then
     say "installing Helm ($hver, ${harch})…"
     ht="$(mktemp -d)"; htar="helm-${hver}-linux-${harch}.tar.gz"
@@ -431,8 +470,9 @@ if ! has kubeconform; then
 fi
 
 # --- helm-docs (generate a chart's values README from templates) — Helm chart authoring -----
-if ! has helm-docs; then
-  hdver="$(curl -fsSL https://api.github.com/repos/norwoodj/helm-docs/releases/latest 2>/dev/null | jq -r '.tag_name // empty')"
+hdver="$(curl -fsSL https://api.github.com/repos/norwoodj/helm-docs/releases/latest 2>/dev/null | jq -r '.tag_name // empty')"
+hdcur="v$(helm-docs --version 2>/dev/null | awk '{print $NF}')"
+if ! has helm-docs || { [ -n "$hdver" ] && [ "$hdcur" != "$hdver" ]; }; then
   case "$(uname -m)" in aarch64|arm64) hdarch="arm64";; *) hdarch="x86_64";; esac
   if [ -n "$hdver" ]; then
     say "installing helm-docs ${hdver} (${hdarch}-linux)…"
@@ -458,8 +498,9 @@ fi
 # Checksum lookups in this file match the exact file name (anchored): since v3.15.0 ct's
 # checksums.txt also lists `<tarball>.sbom.json`, and an unanchored grep fed both lines to
 # `sha256sum -c`, which then failed on the missing .sbom.json.
-if ! has ct; then
-  ctver="$(curl -fsSL https://api.github.com/repos/helm/chart-testing/releases/latest 2>/dev/null | jq -r '.tag_name // empty')"
+ctver="$(curl -fsSL https://api.github.com/repos/helm/chart-testing/releases/latest 2>/dev/null | jq -r '.tag_name // empty')"
+ctcur="$(ct version 2>/dev/null | awk '/^Version/{print $NF}')"
+if ! has ct || { [ -n "$ctver" ] && [ "$ctcur" != "$ctver" ]; }; then
   case "$(uname -m)" in aarch64|arm64) ctarch="arm64";; *) ctarch="amd64";; esac
   if [ -n "$ctver" ]; then
     say "installing chart-testing (ct) ${ctver} (${ctarch}-linux)…"
@@ -527,8 +568,9 @@ if ! has kind || [ "$(kind version 2>/dev/null | awk '{print $2}')" != "$kindver
 fi
 
 # --- Go toolchain (official tarball — apt lags; go.dev/VERSION is always the latest stable) --
-if ! has go; then
-  gover="$(curl -fsSL 'https://go.dev/VERSION?m=text' 2>/dev/null | head -1)"
+gover="$(curl -fsSL 'https://go.dev/VERSION?m=text' 2>/dev/null | head -1)"
+gocur="$(go env GOVERSION 2>/dev/null || /usr/local/go/bin/go env GOVERSION 2>/dev/null || true)"
+if ! has go && [ ! -x /usr/local/go/bin/go ] || { [ -n "$gover" ] && [ "$gocur" != "$gover" ]; }; then
   case "$(uname -m)" in aarch64|arm64) goarch="arm64";; *) goarch="amd64";; esac
   if [ -n "$gover" ]; then
     say "installing Go ($gover)…"
@@ -559,11 +601,16 @@ if ! has cargo && ! has rustc; then
   else
     warn "Rust install failed (optional)."
   fi
+elif has rustup; then
+  rustup update stable >/dev/null 2>&1 || true   # keep stable current (no-op when it is)
 fi
 
 # --- .NET SDK (Microsoft dotnet-install.sh; --channel LTS = latest LTS, no version pin) ------
-if ! has dotnet; then
-  say "installing .NET SDK (LTS)…"
+# dotnet-install.sh skips an SDK that's already installed, so running it every time only downloads a
+# newer LTS SDK when there is one (a new LTS line installs side by side; `dotnet` picks the newest).
+dotnet_cur="$(dotnet --version 2>/dev/null || true)"
+if has curl; then
+  [ -n "$dotnet_cur" ] || say "installing .NET SDK (LTS)…"
   dt="$(mktemp -d)"
   if curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$dt/dotnet-install.sh" 2>/dev/null \
      && chmod +x "$dt/dotnet-install.sh" \
@@ -571,7 +618,8 @@ if ! has dotnet; then
     # shellcheck disable=SC2016  # $PATH is meant to stay literal — it expands at login
     printf 'export DOTNET_ROOT=/usr/local/dotnet\nexport DOTNET_CLI_TELEMETRY_OPTOUT=1\nexport PATH=$PATH:/usr/local/dotnet\n' \
       | sudo tee /etc/profile.d/dotnet.sh >/dev/null
-    ok ".NET SDK LTS (/usr/local/dotnet)"
+    dotnet_new="$(/usr/local/dotnet/dotnet --version 2>/dev/null || true)"
+    if [ "$dotnet_new" != "$dotnet_cur" ]; then ok ".NET SDK ${dotnet_new} (LTS, /usr/local/dotnet)${dotnet_cur:+, was $dotnet_cur}"; fi
   else
     warn ".NET SDK install failed (optional)."
   fi

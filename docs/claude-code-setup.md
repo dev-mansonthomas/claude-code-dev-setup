@@ -262,7 +262,7 @@ Kit workflow commands: **`/brainstorm` `/spec` `/plan-feature` `/ship-check` `/d
   secret; fails open (warns) if gitleaks is missing.
 
 ### 5.6 VM toolchain (pre-installed — use it, don't reinstall)
-Node (LTS), JDK 21 + Maven, **Go**, **Rust** (rustup), **.NET SDK** (LTS), `redis-cli`
+Node (LTS), JDK 25 (LTS) + Maven, **Go**, **Rust** (rustup), **.NET SDK** (LTS), `redis-cli`
 8, `luacheck`, **OpenTofu** (`tofu` — validate-only: `fmt -check` / `validate`;
 `plan/apply` stay host-side), Playwright browsers (chromium/firefox/webkit), plus
 `fd`, `uv`, `gh`, `jq`, `shellcheck`, and network/debug tools (dig, tcpdump/tshark,

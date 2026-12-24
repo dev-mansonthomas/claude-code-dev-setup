@@ -487,6 +487,7 @@ Maven: point the local repo at a writable path — `mvn -Dmaven.repo.local=.m2 �
 git -C path/to/claude-code-dev-setup pull   # get the latest kit (config symlinks update automatically)
 ./01-setup.sh                                  # idempotent re-run: MCP, global config; REPORTS skill updates
 skills-update                                  # apply clean skill updates, ask for those with risk signals
+./03-vm-up.sh                                  # re-provision: upgrades the VM tools that track "latest" (Node LTS, Go, kubectl, Helm, uv, Rust, .NET LTS, …)
 # Claude Code self-updates in the background
 ```
 
