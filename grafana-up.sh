@@ -9,6 +9,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$HERE/scripts/lib.sh"
+kit_log_start grafana-up "$@"   # screen + debug/logs/grafana-up-<timestamp>.log; prints its path last
 
 GRAFANA_URL="http://localhost:3000"
 

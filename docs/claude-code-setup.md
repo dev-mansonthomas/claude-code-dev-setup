@@ -186,7 +186,7 @@ When Claude has committed a branch in the VM, land it **from the host** with the
 kit's helpers (on your `PATH`):
 
 ```bash
-git-pr-merge --branch <branch> "<title>" "<body>"   # push → open/reuse PR → wait for CI → squash-merge → sync main → prune
+git-pr-merge --branch <branch> "<title>"   # body from debug/git/pr-body.md; push → open/reuse PR → wait for CI → squash-merge → sync main → prune
 git-check                                            # read-only snapshot of open PRs, merges, remote branches
 ```
 Both write a JSON report to `debug/git/` that the VM's Claude can read back to
@@ -262,7 +262,7 @@ Kit workflow commands: **`/brainstorm` `/spec` `/plan-feature` `/ship-check` `/d
   secret; fails open (warns) if gitleaks is missing.
 
 ### 5.6 VM toolchain (pre-installed — use it, don't reinstall)
-Node 24, JDK 21 + Maven, **Go**, **Rust** (rustup), **.NET SDK** (LTS), `redis-cli`
+Node (LTS), JDK 21 + Maven, **Go**, **Rust** (rustup), **.NET SDK** (LTS), `redis-cli`
 8, `luacheck`, **OpenTofu** (`tofu` — validate-only: `fmt -check` / `validate`;
 `plan/apply` stay host-side), Playwright browsers (chromium/firefox/webkit), plus
 `fd`, `uv`, `gh`, `jq`, `shellcheck`, and network/debug tools (dig, tcpdump/tshark,

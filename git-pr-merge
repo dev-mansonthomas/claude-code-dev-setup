@@ -58,8 +58,14 @@ parse_args() {
 repo_root() { git_ rev-parse --show-toplevel 2>/dev/null; }
 
 # finish <ok:true|false> <exit_code> — assemble + write + print the JSON report, then exit.
+# Last line on stderr (stdout stays pure JSON): the report's absolute path, to hand to Claude.
+report_path_line() {
+  [ -n "${file:-}" ] || return 0
+  printf '\nreport: %s%s\n' "$file" "${kept:+  (this run kept as $kept)}" >&2
+}
+
 finish() {
-  local ok="$1" code="$2" root payload file
+  local ok="$1" code="$2" root payload file="" kept=""
   root="$(repo_root)"
   payload="$(jq -n \
     --argjson schemaVersion "$SCHEMA" \
@@ -99,8 +105,13 @@ finish() {
     printf '*\n!.gitignore\n' > "$root/debug/git/.gitignore"
     file="$root/debug/git/$TOOL.json"
     printf '%s\n' "$payload" > "$file"
+    # Keep every run's report (never deleted automatically) for tracing and RCA.
+    mkdir -p "$root/debug/logs" && printf '*\n!.gitignore\n' > "$root/debug/logs/.gitignore"
+    kept="$root/debug/logs/$TOOL-$(date +%Y%m%d-%H%M%S).json"
+    printf '%s\n' "$payload" > "$kept" 2>/dev/null || kept=""
   fi
   [ "$STDOUT" = 1 ] && printf '%s\n' "$payload"
+  report_path_line
   exit "$code"
 }
 
@@ -206,7 +217,7 @@ poll_ci() {
     if [ -n "$PUSHED_SHA" ]; then
       head_oid="$(gh_ pr view "$PR_NUMBER" --json headRefOid -q .headRefOid 2>/dev/null || echo "")"
       if [ "$head_oid" != "$PUSHED_SHA" ]; then
-        if [ "$waited" -ge "$TIMEOUT" ]; then CI=timeout; return 0; fi
+        if [ "$waited" -ge "$TIMEOUT" ]; then CI="timeout"; return 0; fi
         sleep_ "$POLL"; waited=$((waited+POLL)); continue
       fi
     fi
@@ -230,7 +241,7 @@ poll_ci() {
       return 0
     fi
     if printf '%s' "$raw" | jq -e 'any(.[]; .bucket=="pending")' >/dev/null 2>&1; then
-      if [ "$waited" -ge "$TIMEOUT" ]; then CI=timeout; return 0; fi
+      if [ "$waited" -ge "$TIMEOUT" ]; then CI="timeout"; return 0; fi
       sleep_ "$POLL"; waited=$((waited+POLL)); continue
     fi
     CI=success; return 0

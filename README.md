@@ -76,7 +76,7 @@ like working locally:
 | Friction | Removed by |
 |---|---|
 | Per-action permission prompts | starts in **`--permission-mode auto`** (the classifier still gates `rm -rf`, `terraform destroy`) |
-| No creds in the VM → push/PR/merge is a 6-command dance | **`git-pr-merge --branch <branch> "<title>" "<body>"`** on the host: push → PR → CI → squash-merge → prune in one shot, and writes `debug/git/*.json` the VM Claude reads back |
+| No creds in the VM → push/PR/merge is a 6-command dance | **`git-pr-merge --branch <branch> "<title>"`** on the host (body read from `debug/git/pr-body.md`): push → PR → CI → squash-merge → prune in one shot, and writes `debug/git/*.json` the VM Claude reads back |
 | `Shift+Enter` submits (`/terminal-setup` can't run over SSH) | printed after `vm-up`: `Ctrl+J` (any terminal), or a one-time iTerm2 key mapping |
 | You don't notice when Claude finishes | a **terminal bell** crosses SSH (`preferredNotifChannel`) |
 | "Edit on host, run in VM" = sync hell? | `~/Projects` is a **shared mount** (virtiofs) — edit in your own editor; Claude/builds/tests run in the VM, same files |
@@ -120,13 +120,41 @@ So a change flows: **build + commit in the VM → you `git push` / PR / merge on
 Two **host** commands (installed on your `PATH` by `./01-setup.sh`) automate the push→PR→merge dance
 for solo repos. After Claude commits a branch in the VM, run on the host:
 ```bash
-git-pr-merge --branch <branch> "<PR title>" "<PR body>"   # push → open/reuse PR → wait for CI → squash-merge --delete-branch → fast-forward the base (usually main) → prune
+git-pr-merge --branch <branch> "<PR title>"   # push → open/reuse PR → wait for CI → squash-merge --delete-branch → fast-forward the base (usually main) → prune
 git-check                               # read-only snapshot: open PRs, recent merges, stale remote branches, recent main log
 ```
 Both write a JSON report to `debug/git/<tool>.json` (git-ignored) that the **VM Claude can read back**
 to confirm the merge / inspect state. **CI red ⇒ no merge** — the report names the failing check and
 the `gh run view …` logs command. They do **not** run a quality gate (`/ship-check` is assumed already
 passed) and never force-push. Spec: [docs/specs/host-git-utilities.md](docs/specs/host-git-utilities.md).
+The PR body comes from `debug/git/pr-body.md`, which Claude writes in the VM (read once, then deleted),
+so no quotes or newlines ever go through the command line.
+
+### Commands Claude asks you to run: always one script
+
+When Claude needs you to run something (on the host, typically), it writes a **`.sh` script** and gives
+you **one line** to run — no sequence to copy, no arguments (or one, e.g. a target environment). Read it
+before you run it on the host. Scripts you'll reuse (deploy, seed, key rotation) go in the project's
+`scripts/` or `deploy/` and are committed; one-off ones go in `debug/run/` (git-ignored). Each prints
+to the screen **and** to `debug/logs/<what>-<YYYYMMDD-HHMMSS>.log`, and its **last line is that log's
+absolute path**: paste it to Claude to have the run inspected. Logs are never deleted automatically,
+so you can trace what was run and when (RCA).
+
+The kit's own scripts do the same: `01-setup.sh`, `02-doctor.sh`, `03-vm-up.sh`, `sync-project.sh`,
+`grafana-up.sh`/`grafana-down.sh`, `skills-update` and `vm-clean` log to the kit's `debug/logs/` and end
+with `log: /…/debug/logs/<name>-<timestamp>.log`. `git-pr-merge` and `git-check` end with `report:
+<path>` (their JSON report) and keep a timestamped copy in the project's `debug/logs/`. Not logged:
+`ccvm`, `04-vm-auth.sh` and `05-new-project.sh` (they end in a full-screen program, which can't run
+with its output copied to a file).
+
+### Prompt audit: once per project and per model
+
+New models follow instructions more literally, so `CLAUDE.md` rules written for older ones can make
+them worse. Each project keeps **`docs/prompt-audit.md`** (date, models, scope, outcome). When `ccvm`
+opens a project whose file names none of the current models (`PROMPT_AUDIT_MODELS` in
+`scripts/versions.env`, bumped at each model release), it prints a notice and Claude proposes
+`/claude-api prompt-audit` once (a read-only report plus a proposed diff; nothing changes without
+your yes), then records the outcome, "declined" included. `CCVM_PROMPT_AUDIT=0 ccvm <project>` skips it. This kit's own log: [docs/prompt-audit.md](docs/prompt-audit.md).
 
 ---
 

@@ -62,7 +62,7 @@ info "Roles (${#ROLES[@]}): ${ROLES[*]}"
 # --- if the caller can't set IAM policy, hand the commands to an admin -----
 can="$(gcloud --account="$ACCOUNT" --quiet projects test-iam-permissions "$PROJECT" \
        --permissions=resourcemanager.projects.setIamPolicy --format='value(permissions)' </dev/null 2>/dev/null || true)"
-if ! printf '%s' "$can" | grep -q 'resourcemanager.projects.setIamPolicy'; then
+if ! grep -q 'resourcemanager.projects.setIamPolicy' <<<"$can"; then
   log ""
   warn "$ACCOUNT cannot set IAM policy on $PROJECT (needs Owner / Project IAM Admin)."
   log  "→ Send these commands to a project admin (they grant the WIF-setup roles to $MEMBER):"

@@ -24,7 +24,7 @@ trap 'rm -f "$report"' EXIT
 
 # Modern gitleaks: `gitleaks git --staged`. Older builds: `gitleaks protect --staged`.
 # Run from the repo root (where git puts us) so ./.gitleaks.toml is auto-loaded.
-if gitleaks git --help 2>&1 | grep -q -- '--staged'; then
+if grep -q -- '--staged' <<<"$(gitleaks git --help 2>&1)"; then
   gitleaks git --staged --no-banner --redact --report-format json --report-path "$report" >/dev/null 2>&1 || true
 else
   gitleaks protect --staged --no-banner --redact --report-format json --report-path "$report" >/dev/null 2>&1 || true

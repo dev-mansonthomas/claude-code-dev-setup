@@ -19,6 +19,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$HERE/scripts/lib.sh"
+kit_log_start setup "$@"   # screen + debug/logs/setup-<timestamp>.log; prints its path last
 
 WITH_MCP=1
 WITH_PLUGINS=1

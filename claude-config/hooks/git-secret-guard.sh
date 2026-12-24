@@ -32,8 +32,8 @@ CMD="$(extract_cmd)"
 
 # --- only care about git commit / git push --------------------------------
 is_commit=0; is_push=0
-if printf '%s' "$CMD" | grep -Eq '(^|[;&|[:space:]])git[[:space:]]+([^;&|]*[[:space:]])?commit([[:space:]]|$)'; then is_commit=1; fi
-if printf '%s' "$CMD" | grep -Eq '(^|[;&|[:space:]])git[[:space:]]+([^;&|]*[[:space:]])?push([[:space:]]|$)';   then is_push=1; fi
+if grep -Eq '(^|[;&|[:space:]])git[[:space:]]+([^;&|]*[[:space:]])?commit([[:space:]]|$)' <<<"$CMD"; then is_commit=1; fi
+if grep -Eq '(^|[;&|[:space:]])git[[:space:]]+([^;&|]*[[:space:]])?push([[:space:]]|$)' <<<"$CMD";   then is_push=1; fi
 [[ $is_commit -eq 0 && $is_push -eq 0 ]] && exit 0
 
 # --- need gitleaks; fail open if absent ------------------------------------
@@ -99,7 +99,7 @@ if [[ $is_commit -eq 1 ]]; then
     git show ":$f" > "$scan_dir/$f" 2>/dev/null || true
   done < <(git diff --cached --name-only --diff-filter=ACM -z 2>/dev/null)
   # `git commit -a/--all` also commits modified *tracked* files not yet staged
-  if printf '%s' "$CMD" | grep -Eq 'commit[^;&|]*(-a|--all)'; then
+  if grep -Eq 'commit[^;&|]*(-a|--all)' <<<"$CMD"; then
     while IFS= read -r -d '' f; do
       [[ -f "$f" ]] || continue
       mkdir -p "$scan_dir/$(dirname "$f")"

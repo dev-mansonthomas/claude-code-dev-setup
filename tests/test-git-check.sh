@@ -22,10 +22,10 @@ gh_() {
   case "$1 ${2:-}" in
     "auth status") return 0 ;;
     "repo view")
-      if printf '%s' "$*" | grep -q nameWithOwner; then echo "owner/name";
-      elif printf '%s' "$*" | grep -q defaultBranchRef; then echo "main"; fi ;;
+      if grep -q nameWithOwner <<<"$*"; then echo "owner/name";
+      elif grep -q defaultBranchRef <<<"$*"; then echo "main"; fi ;;
     "pr list")
-      if printf '%s' "$*" | grep -q 'state open'; then printf '%s' "$STUB_OPEN";
+      if grep -q 'state open' <<<"$*"; then printf '%s' "$STUB_OPEN";
       else printf '%s' "$STUB_MERGED"; fi ;;
     *) return 0 ;;
   esac

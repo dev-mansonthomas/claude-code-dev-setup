@@ -28,7 +28,7 @@ fi
 
 # `claude mcp list` prints one "<name>: <cmd/url> - <status>" per server, so anchor on "<name>:" at
 # line start — an EXACT match (POSIX BRE, no GNU \b/\|). Avoids `redis` matching `redis-docs`.
-mcp_exists() { "$CLAUDE" mcp list 2>/dev/null | grep -qi "^${1}:"; }
+mcp_exists() { grep -qi "^${1}:" <<<"$("$CLAUDE" mcp list 2>/dev/null)"; }
 
 add_mcp() {
   local name="$1"; shift
@@ -65,7 +65,7 @@ fi
 # registered with another version (e.g. a stale @latest from before the pin, which then asks for
 # browser revisions that aren't installed) is removed first and re-registered with the pin.
 PW_SPEC="@playwright/mcp@${PW_MCP_VERSION}"
-if mcp_exists playwright && ! "$CLAUDE" mcp get playwright 2>/dev/null | grep -qF -- "$PW_SPEC "; then
+if mcp_exists playwright && ! grep -qF -- "$PW_SPEC " <<<"$("$CLAUDE" mcp get playwright 2>/dev/null)"; then
   info "MCP 'playwright' is registered with another version — re-registering as $PW_SPEC"
   "$CLAUDE" mcp remove playwright -s user >/dev/null 2>&1 \
     || warn "Could not remove the old 'playwright' entry (not user scope?) — fix it with: claude mcp list"

@@ -107,7 +107,7 @@ fi
 # --- redis-cli 8.x (official Redis apt repo; Ubuntu ships only 7.0.x) ----------------------
 # Projects target Redis 8.x (Search/JSON/Functions) — keep the CLI current. CLI only; the SERVER
 # always runs in Docker per project. Skips if 8.x is already present.
-if has apt-get && ! redis-cli --version 2>/dev/null | grep -q ' 8\.'; then
+if has apt-get && ! grep -q ' 8\.' <<<"$(redis-cli --version 2>/dev/null)"; then
   say "installing redis-cli 8.x (official Redis apt repo)…"
   codename="$(awk -F= '/^VERSION_CODENAME=/{print $2}' /etc/os-release 2>/dev/null)"
   curl -fsSL https://packages.redis.io/gpg 2>/dev/null | sudo gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg 2>/dev/null

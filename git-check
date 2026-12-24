@@ -50,8 +50,14 @@ print_handoff() {  # $1 = repo-relative report path
 EOF
 }
 
+# Last line on stderr (stdout stays pure JSON): the report's absolute path, to hand to Claude.
+report_path_line() {
+  [ -n "${file:-}" ] || return 0
+  printf '\nreport: %s%s\n' "$file" "${kept:+  (this run kept as $kept)}" >&2
+}
+
 emit() {  # emit <ok> <exit> <extra-json>
-  local ok="$1" code="$2" extra="$3" root payload file
+  local ok="$1" code="$2" extra="$3" root payload file="" kept=""
   root="$(repo_root)"
   payload="$(jq -n \
     --argjson schemaVersion "$SCHEMA" --arg tool "$TOOL" --argjson ok "$ok" \
@@ -70,11 +76,16 @@ emit() {  # emit <ok> <exit> <extra-json>
     printf '*\n!.gitignore\n' > "$root/debug/git/.gitignore"
     file="$root/debug/git/$TOOL.json"
     printf '%s\n' "$payload" > "$file"
+    # Keep every run's report (never deleted automatically) for tracing and RCA.
+    mkdir -p "$root/debug/logs" && printf '*\n!.gitignore\n' > "$root/debug/logs/.gitignore"
+    kept="$root/debug/logs/$TOOL-$(date +%Y%m%d-%H%M%S).json"
+    printf '%s\n' "$payload" > "$kept" 2>/dev/null || kept=""
   fi
   [ "$STDOUT" = 1 ] && printf '%s\n' "$payload"
   if [ "$ok" = true ] && [ -n "$root" ] && [ -d "$root" ]; then
     print_handoff "debug/git/$TOOL.json"
   fi
+  report_path_line
   exit "$code"
 }
 

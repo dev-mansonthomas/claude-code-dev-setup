@@ -68,8 +68,10 @@ assert_eq "recap is succinct (one line per variable)" "$(printf '%s\n' "$RECAP" 
 # knob to any of these scripts and this fails until --help mentions it.
 READ_FROM="03-vm-up.sh scripts/lib.sh scripts/vm-env.sh scripts/vm-provision.sh scripts/20-skills.sh \
 scripts/30-mcp.sh scripts/40-plugins.sh scripts/50-global-config.sh scripts/skill-activate.sh scripts/skills-update.sh"
-# Not user-facing knobs: BACKUP_DIR is an internal default for the config step's backups.
-INTERNAL=" BACKUP_DIR "
+# Not user-facing knobs: BACKUP_DIR is an internal default for the config step's backups; kit_log_start
+# (lib.sh) sets KIT_LOG / KIT_STDOUT_TTY for the run it starts, reads BASH, and takes KIT_LOG=off /
+# KIT_LOG_DIR only as test hooks.
+INTERNAL=" BACKUP_DIR BASH KIT_LOG KIT_LOG_DIR KIT_STDOUT_TTY "
 for f in $READ_FROM; do
   while IFS= read -r n; do
     case "$INTERNAL" in *" $n "*) continue ;; esac

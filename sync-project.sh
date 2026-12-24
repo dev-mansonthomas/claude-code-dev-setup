@@ -12,6 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 source "$HERE/scripts/lib.sh"
+kit_log_start sync-project "$@"   # screen + debug/logs/sync-project-<timestamp>.log; prints its path last
 
 TEMPLATE="$HERE/project-template"
 

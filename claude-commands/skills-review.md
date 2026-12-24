@@ -17,7 +17,7 @@ Do this:
 
 2. **See what's available to activate:** run `skill-activate --list`. These are skills cloned under
    `~/.claude/skill-sources` but NOT loaded globally (currently the `google/skills` GCP pack, ~124).
-   The always-on skills (`redis-*`, `frontend-design`, `caveman`, …) are already global — don't
+   The always-on skills (`redis-*`, `frontend-design`, `rtk-cli`, …) are already global — don't
    re-propose those.
 
 3. **Propose a SMALL, relevant subset.** Map the project's real needs to available skills and pick a
