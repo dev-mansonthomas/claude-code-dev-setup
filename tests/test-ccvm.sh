@@ -26,7 +26,7 @@ CCVM="$ROOT/ccvm"
 # run_ccvm <args...> — with the fake colima, no `code`, throwaway HOME; sets OUT, CODE, CMD (last VM command)
 run_ccvm() {
   : > "$T/log"
-  OUT="$(HOME="$T/home" PATH="$T/bin:/usr/bin:/bin" FAKE_LOG="$T/log" bash "$CCVM" "$@" 2>&1)"; CODE=$?
+  OUT="$(HOME="$T/home" PATH="$T/bin:/usr/bin:/bin" FAKE_LOG="$T/log" bash "$CCVM" "$@" 2>&1 </dev/null)"; CODE=$?
   CMD="$(tail -1 "$T/log")"
 }
 
@@ -120,21 +120,27 @@ unset CCVM_MODEL CCVM_EFFORT
 M1="${PROMPT_AUDIT_MODELS%% *}"; M2="${PROMPT_AUDIT_MODELS##* }"
 rm -f "$T/home/Projects/app/docs/prompt-audit.md"
 run_ccvm app
-assert_eq "no audit file -> Claude told to propose"  "$(yn has_str "$CMD" "--append-system-prompt")" "yes"
+assert_eq "no audit file -> first message proposes" "$(yn has_str "$CMD" "-- '[ccvm] This project has no prompt audit")" "yes"
+assert_eq "first message names the audit command"  "$(yn has_str "$CMD" "/claude-api prompt-audit")" "yes"
 assert_eq "no audit file -> names the models"        "$(yn has_str "$CMD" "$M1")" "yes"
 assert_eq "no audit file -> notice on the Mac"       "$(yn has_str "$OUT" "prompt audit:")" "yes"
-assert_eq "note is single-quoted, no quote inside"   "$(yn grep -qE "append-system-prompt '[^']*'" <<<"$CMD")" "yes"
+assert_eq "no terminal -> no key prompt (no block)" "$(yn has_str "$OUT" "Press any key")" "no"
+assert_eq "message is last, single-quoted, no quote" "$(yn grep -qE " -- '[^']*'\$" <<<"$CMD")" "yes"
 mkdir -p "$T/home/Projects/app/docs"
 printf '| 2026-12-24 | %s | CLAUDE.md | clean |\n' "$M1" > "$T/home/Projects/app/docs/prompt-audit.md"
 run_ccvm app
-assert_eq "one model missing -> still proposed"      "$(yn has_str "$CMD" "--append-system-prompt")" "yes"
+assert_eq "one model missing -> still proposed"      "$(yn has_str "$CMD" "[ccvm]")" "yes"
 assert_eq "one model missing -> names only that one" "$(yn has_str "$OUT" "no run for $M2")" "yes"
 printf '| 2026-12-24 | %s %s | CLAUDE.md | clean |\n' "$M1" "$M2" > "$T/home/Projects/app/docs/prompt-audit.md"
 run_ccvm app
-assert_eq "all models audited -> nothing added"      "$(yn has_str "$CMD" "--append-system-prompt")" "no"
+assert_eq "all models audited -> nothing added"      "$(yn has_str "$CMD" "[ccvm]")" "no"
 assert_eq "all models audited -> no notice"          "$(yn has_str "$OUT" "prompt audit:")" "no"
 rm -f "$T/home/Projects/app/docs/prompt-audit.md"
+run_ccvm app --resume
+assert_eq "--resume -> no first message"           "$(yn has_str "$CMD" "[ccvm]")" "no"
+run_ccvm app -c
+assert_eq "-c -> no first message"                 "$(yn has_str "$CMD" "[ccvm]")" "no"
 CCVM_PROMPT_AUDIT=0 run_ccvm app
-assert_eq "CCVM_PROMPT_AUDIT=0 -> no check"          "$(yn has_str "$CMD" "--append-system-prompt")" "no"
+assert_eq "CCVM_PROMPT_AUDIT=0 -> no check"          "$(yn has_str "$CMD" "[ccvm]")" "no"
 
 suite_summary "ccvm"
