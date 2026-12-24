@@ -156,7 +156,7 @@ from the host.** When driving a project toward deployment:
   one version** (`scripts/versions.env`, currently an alpha the MCP requires) so the cached browser
   revisions match both paths; `@latest` re-introduces the "Executable doesn't exist" drift.
   `CHROME_BIN` points at that Chromium (Angular Karma). Also
-  present: `redis-cli` 8.x, JDK 21 + Maven 3.9, **Go**, **Rust** (rustup: cargo/rustc/clippy/rustfmt),
+  present: `redis-cli` 8.x, JDK 25 (LTS) + Maven 3.9, **Go**, **Rust** (rustup: cargo/rustc/clippy/rustfmt),
   **.NET SDK** (LTS, `dotnet`), Node (LTS), Python 3.12 (`venv` + `pip`; `uv` for envs) + `ruff`
   (linter/formatter), `luacheck`, `fd`, `ast-grep` (structural code search), `uv`, `jq`, `shellcheck`, and
   network/debug tools (dig, telnet, nc, tcpdump/tshark, ss, lsof, strace, htop, nmap, httpie, yq, grpcurl).

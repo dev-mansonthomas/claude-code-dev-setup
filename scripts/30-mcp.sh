@@ -17,7 +17,7 @@ if [ -f "$HERE/versions.env" ]; then
   # shellcheck source=/dev/null
   . "$HERE/versions.env"
 fi
-: "${PW_MCP_VERSION:=0.0.87}"
+: "${PW_MCP_VERSION:=0.0.88}"
 
 step "MCP servers (user scope)"
 
